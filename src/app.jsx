@@ -133,6 +133,8 @@ function migrate(parsed) {
   if (parsed.lastBackupDate === undefined) parsed.lastBackupDate = null;
   parsed.settings = { ...DEFAULT_SETTINGS, ...(parsed.settings || {}) };
   if (!parsed.rules) parsed.rules = DEFAULT_RULES;
+  // regole imparate per la destinazione dei trasferimenti nell'import CSV: { match, to }
+  if (!parsed.transferRules) parsed.transferRules = [];
   if (!parsed.rulesV2) {
     const have = new Set(parsed.rules.map((r) => r.match.toLowerCase()));
     parsed.rules = [...parsed.rules, ...DEFAULT_RULES.filter((r) => !have.has(r.match))];
@@ -442,24 +444,39 @@ function suggestCategory(desc, type, rules, categoriesOut, categoriesIn, salaryK
   return categoriesOut.includes("Altro") ? "Altro" : categoriesOut[0];
 }
 const RULE_STOP = new Set(["casa", "comune", "della", "delle", "dello", "degli", "food", "shop", "store", "www", "sas", "srl", "spa", "asd", "aps", "the", "and", "via", "piazza", "societa", "società", "mobilepay", "betaling", "card", "payment", "pagamento", "revolut", "lunar", "italia", "italy", "danmark"]);
+const MONTHS_RE = /gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre|january|february|march|april|june|july|august|september|october|november|december|januar|februar|marts|maj|juni|juli|oktober/g;
 function ruleKeyFor(desc) {
-  const words = (desc || "").toLowerCase().replace(/[^a-zà-ÿæøå0-9 ]/gi, " ").split(/\s+/).filter((w) => w.length >= 4 && !/^\d+$/.test(w) && !RULE_STOP.has(w));
+  const words = (desc || "").toLowerCase().replace(MONTHS_RE, " ").replace(/[^a-zà-ÿæøå0-9 ]/gi, " ").split(/\s+/).filter((w) => w.length >= 4 && !/^\d+$/.test(w) && !RULE_STOP.has(w));
   return words[0] || null;
 }
-function looksLikeTransfer(kindRaw, desc) {
-  if (/løn|rente|renter|interest|interessi/i.test(desc)) return false;
+// nome breve di un conto: "Lunar · Da Investire" → "da investire"
+const shortName = (o) => o.split(" · ").pop().trim().toLowerCase();
+function looksLikeTransfer(kindRaw, desc, ownNames = []) {
+  if (/\bløn|\brenter?\b|interest|interessi/i.test(desc)) return false;
   if (/TRANSFER|TOPUP|TOP-UP|EXCHANGE|TRASFERIMENTO|RICARICA|CAMBIO|OVERFØRSEL|OVERFORSEL/.test(kindRaw)) return true;
-  return /overførsel|overforsel|transfer to|transfer from|top-up|\brevolut\b|investimenti|savings|extra cash|trading/i.test(desc);
-}
-function guessOther(desc, account, options) {
   const d = (desc || "").toLowerCase();
+  // la descrizione nomina uno dei tuoi conti o sottoconti → è un giroconto
+  if (ownNames.some((n) => n.length >= 4 && d.includes(n))) return true;
+  return /overførsel|overforsel|transfer to|transfer from|top-up|\brevolut\b|investi|savings|extra cash|trading|sweep|conto corrente|stipendio|\d+\s*%/i.test(desc);
+}
+// destinazione proposta per un trasferimento: nome del conto nella descrizione → regole imparate → parole chiave
+function guessOther(desc, account, options, transferRules = []) {
+  const d = (desc || "").toLowerCase();
+  const valid = (o) => o && o !== account && options.includes(o);
+  const byName = options
+    .filter((o) => o !== account && shortName(o).length >= 4)
+    .sort((a, b) => shortName(b).length - shortName(a).length)
+    .find((o) => d.includes(shortName(o)));
+  if (byName) return byName;
+  const learned = transferRules.find((r) => d.includes(r.match.toLowerCase()) && valid(r.to));
+  if (learned) return learned.to;
   const pick = (re) => options.find((o) => o !== account && re.test(o));
   return (/revolut/.test(d) && (options.includes("Revolut") && account !== "Revolut" ? "Revolut" : pick(/revolut/i)))
-    || (/investimenti|savings/.test(d) && pick(/investimenti/i))
+    || (/investi|savings|sweep|stipendio|\bpac\b/.test(d) && pick(/investi/i))
     || (/extra/.test(d) && pick(/extra/i))
     || (/trading/.test(d) && pick(/trading/i))
     || (/saxo/.test(d) && pick(/saxo/i))
-    || (/lunar/.test(d) && pick(/^lunar$/i))
+    || (/lunar|conto corrente/.test(d) && pick(/^lunar$/i))
     || options.find((o) => o !== account);
 }
 
@@ -573,6 +590,13 @@ function App() {
     return fresh.length ? { ...s, rules: [...fresh, ...s.rules] } : s;
   });
   const deleteRule = (match) => setState((s) => ({ ...s, rules: s.rules.filter((r) => r.match !== match) }));
+  const addTransferRules = (newRules) => setState((s) => {
+    const cur = s.transferRules || [];
+    const existing = new Set(cur.map((r) => r.match.toLowerCase()));
+    const fresh = newRules.filter((r) => !existing.has(r.match.toLowerCase()));
+    return fresh.length ? { ...s, transferRules: [...fresh, ...cur] } : s;
+  });
+  const deleteTransferRule = (match) => setState((s) => ({ ...s, transferRules: (s.transferRules || []).filter((r) => r.match !== match) }));
   const updateSettings = (patch) => setState((s) => ({ ...s, settings: { ...s.settings, ...patch } }));
 
   const updateInvestment = (id, value) => setState((s) => ({ ...s, investments: s.investments.map((i) => (i.id === id ? { ...i, value, date: todayISO() } : i)) }));
@@ -707,6 +731,8 @@ function App() {
             onImport={addTransactions}
             onAddRules={addRules}
             onDeleteRule={deleteRule}
+            onAddTransferRules={addTransferRules}
+            onDeleteTransferRule={deleteTransferRule}
             onDelete={deleteTransaction}
             onUpdate={updateTransaction}
             onAddCategory={addCategory}
@@ -1608,7 +1634,7 @@ function Accounts({ accounts, deposits, onToggleAccountShared, onToggleSubShared
   );
 }
 
-function Movements({ focus, state, transactions, accountNames, categoriesOut, categoriesIn, onAdd, onImport, onAddRules, onDeleteRule, onDelete, onUpdate, onAddCategory, onDeleteCategory }) {
+function Movements({ focus, state, transactions, accountNames, categoriesOut, categoriesIn, onAdd, onImport, onAddRules, onDeleteRule, onAddTransferRules, onDeleteTransferRule, onDelete, onUpdate, onAddCategory, onDeleteCategory }) {
   const accounts = accountNames.length ? accountNames : ["Revolut", "Lunar"];
   const [form, setForm] = useState({ date: todayISO(), account: accounts[0], toAccount: accounts[1] || accounts[0], type: "out", category: categoriesOut[0], amount: "", note: "" });
   const [filterAccount, setFilterAccount] = useState("Tutti");
@@ -1773,6 +1799,8 @@ function Movements({ focus, state, transactions, accountNames, categoriesOut, ca
           categoriesOut={categoriesOut}
           categoriesIn={categoriesIn}
           rules={state.rules}
+          transferRules={state.transferRules || []}
+          onDeleteTransferRule={onDeleteTransferRule}
           onAddCategory={onAddCategory}
           onDeleteCategory={onDeleteCategory}
           onAddRules={onAddRules}
@@ -1785,7 +1813,7 @@ function Movements({ focus, state, transactions, accountNames, categoriesOut, ca
         <CsvImport
           state={state}
           accounts={accounts}
-          onImport={(txs, upd, rules) => { onImport(txs, upd); if (rules.length) onAddRules(rules); }}
+          onImport={(txs, upd, rules, trRules) => { onImport(txs, upd); if (rules.length) onAddRules(rules); if (trRules && trRules.length) onAddTransferRules(trRules); }}
           onClose={() => setImportOpen(false)}
         />
       )}
@@ -1805,7 +1833,9 @@ function CsvImport({ state, accounts, onImport, onClose }) {
   const [items, setItems] = useState([]);
   const [error, setError] = useState("");
   const { categoriesOut, categoriesIn, rules, settings } = state;
+  const transferRules = state.transferRules || [];
   const transferOptions = [...accounts, ...Object.keys(EXTERNAL_TARGETS)];
+  const ownNames = transferOptions.map(shortName);
 
   const readFile = (e) => {
     const file = e.target.files[0];
@@ -1872,14 +1902,18 @@ function CsvImport({ state, accounts, onImport, onClose }) {
       const desc = userNote ? `${title} – ${userNote}` : title;
       const extId = cols.extId >= 0 ? String(r[cols.extId] || "").trim() : "";
       const kindRaw = cols.kind >= 0 ? String(r[cols.kind] || "").toUpperCase() : "";
-      const isTransfer = looksLikeTransfer(kindRaw, title);
-      const dup = findDup(date, type, abs, extId);
+      const isTransfer = looksLikeTransfer(kindRaw, title, ownNames);
+      // Lunar: l'estratto include anche il lato in arrivo dei giroconti tra i tuoi sottoconti
+      // (ID con "#"). Il movimento è già contato dalla riga in uscita: si salta, per non creare entrate finte.
+      const internalEcho = type === "in" && extId.includes("#");
+      const dup = findDup(date, type, abs, extId) || (internalEcho ? { level: "internal" } : null);
       const category = suggestCategory(desc, type, rules, categoriesOut, categoriesIn, settings.salaryKeyword);
+      const other = isTransfer || internalEcho ? guessOther(title, account, transferOptions, transferRules) : transferOptions.find((o) => o !== account);
       out.push({
         key: idx, date, type, amount: abs, desc, note: (desc + fxNote).slice(0, 60), extId,
         category, suggested: category, dup,
-        kind: isTransfer ? "transfer" : "normal",
-        other: isTransfer ? guessOther(title, account, transferOptions) : transferOptions.find((o) => o !== account),
+        kind: isTransfer || internalEcho ? "transfer" : "normal",
+        other, suggestedOther: other,
         action: dup ? "skip" : "import",
       });
     });
@@ -1915,8 +1949,17 @@ function CsvImport({ state, accounts, onImport, onClose }) {
         if (k && !learned.some((r) => r.match === k)) learned.push({ match: k, category: i.category });
       }
     });
-    onImport(txs, updateBalances, learned);
-    alert(`Importati ${txs.length} movimenti${learned.length ? ` · ${learned.length} nuove regole di categoria` : ""}.`);
+    // impara la destinazione quando l'utente corregge il conto proposto per un trasferimento
+    const learnedTr = [];
+    toImport.forEach((i) => {
+      if (i.kind === "transfer" && i.other !== i.suggestedOther) {
+        const k = ruleKeyFor(i.desc);
+        if (k && !learnedTr.some((r) => r.match === k)) learnedTr.push({ match: k, to: i.other });
+      }
+    });
+    onImport(txs, updateBalances, learned, learnedTr);
+    const nRules = learned.length + learnedTr.length;
+    alert(`Importati ${txs.length} movimenti${nRules ? ` · ${nRules} nuove regole` : ""}.`);
     onClose();
   };
 
@@ -1930,7 +1973,7 @@ function CsvImport({ state, accounts, onImport, onClose }) {
     </div>
   );
 
-  const dupLabel = (d) => d.level === "imported" ? "già importato" : d.level === "exact" ? "già presente" : `possibile doppione: ${d.tx.date} ${fmt(d.tx.amount)}${d.tx.note ? " " + d.tx.note : ""}`;
+  const dupLabel = (d) => d.level === "internal" ? "giroconto interno: già contato dalla riga in uscita" : d.level === "imported" ? "già importato" : d.level === "exact" ? "già presente" : `possibile doppione: ${d.tx.date} ${fmt(d.tx.amount)}${d.tx.note ? " " + d.tx.note : ""}`;
 
   return (
     <div className="quick-add-overlay" onClick={onClose}>
@@ -2116,7 +2159,7 @@ function TransactionDetail({ tx, accounts, categoriesOut, categoriesIn, onUpdate
   );
 }
 
-function ManageCategories({ categoriesOut, categoriesIn, rules, onAddCategory, onDeleteCategory, onAddRules, onDeleteRule, onClose }) {
+function ManageCategories({ categoriesOut, categoriesIn, rules, transferRules = [], onDeleteTransferRule, onAddCategory, onDeleteCategory, onAddRules, onDeleteRule, onClose }) {
   const [tab, setTab] = useState("out");
   const [newName, setNewName] = useState("");
   const [ruleMatch, setRuleMatch] = useState("");
@@ -2197,6 +2240,16 @@ function ManageCategories({ categoriesOut, categoriesIn, rules, onAddCategory, o
               </select>
               <button type="submit" className="btn-add" style={{ width: "auto", padding: "8px 16px" }}><IconPlus size={16} /></button>
             </form>
+            <div className="kpi-note" style={{ margin: "14px 0 8px" }}>Trasferimenti: quando nell'import correggi il conto di destinazione, Libretto lo ricorda qui.</div>
+            <div className="manage-cat-list">
+              {transferRules.length === 0 && <div className="empty-note">Nessuna regola di trasferimento ancora.</div>}
+              {transferRules.map((r) => (
+                <div className="manage-cat-row" key={"tr-" + r.match}>
+                  <span className="manage-cat-name">{r.match} ⇄ {r.to}</span>
+                  <button className="tx-delete" onClick={() => onDeleteTransferRule && onDeleteTransferRule(r.match)} aria-label="Elimina regola"><IconTrash size={14} /></button>
+                </div>
+              ))}
+            </div>
           </>
         )}
       </div>
