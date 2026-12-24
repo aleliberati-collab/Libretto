@@ -1,7 +1,7 @@
 {
   "name": "libretto",
   "private": true,
-  "version": "1.0.0",
+  "version": "4.0.0",
   "description": "Registro finanziario personale come PWA offline",
   "type": "module",
   "scripts": {

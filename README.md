@@ -4,17 +4,21 @@ Registro finanziario personale come web app installabile (PWA): conti, sottocont
 
 - **Offline:** dopo la prima apertura funziona senza rete.
 - **Dati solo sul dispositivo:** tutto resta nel browser del telefono; il backup è un file JSON da esportare. Nessun dato personale vive in questo repository.
-- **Parametri personali nelle Impostazioni:** obiettivo, fasi del glide-path, percentuali del piano e nomi dei conti si impostano in *Piano mensile → Impostazioni del piano* e viaggiano nel backup.
+- **Coach:** i consigli automatici sono calcolati sul telefono. Collegando Claude (chiave API personale, salvata solo sul dispositivo) il coach risponde sui dati e propone modifiche da confermare; in quel caso i dati necessari alla risposta vanno ad Anthropic.
+- **Parametri personali nelle Impostazioni:** obiettivo, ripartizione, percentuali del piano e nomi dei conti viaggiano nel backup, mai nel codice.
 
 ## Struttura
 
 | File | Ruolo |
 |---|---|
-| `src/app.jsx` | sorgente dell'app (React) |
-| `app.js` | build generata da `src/app.jsx` |
-| `index.html`, `style.css` | pagina e stile |
-| `sw.js.template` → `sw.js` | service worker per l'uso offline |
-| `vendor/` | React 18.3.1, servito localmente |
+| `src/logic.js` | regole e calcoli, funzioni pure |
+| `src/mutate.js` | tutte le modifiche ai dati, comprese quelle proposte dal coach (con controllo e anteprima) |
+| `src/tips.js` | consigli automatici e cose da fare |
+| `src/coach.js`, `src/coach.jsx` | collegamento a Claude e conversazione |
+| `src/store.js` | salvataggio: localStorage nella PWA, archivio della pagina su claude.ai |
+| `src/app.jsx`, `src/movimenti.jsx`, `src/parts.jsx` | interfaccia |
+| `app.js`, `sw.js` | generati da `npm run build` |
+| `artifact/` | generata dalla build: la stessa app per claude.ai (non versionata) |
 
 ## Modificare
 
