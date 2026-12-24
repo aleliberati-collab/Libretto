@@ -123,7 +123,7 @@ export function cardValue(s, card, today = todayISO()) {
 }
 
 // ---------- operazioni proposte dal coach ----------
-export const HOME_SECTIONS = { dafare: "Da fare", mese: "Questo mese", schede: "Le tue schede", coach: "Coach", patrimonio: "Patrimonio", spese: "Spese per categoria", casa: "Conto di casa" };
+export const HOME_SECTIONS = { dafare: "Da fare", mese: "Questo mese", schede: "Le tue schede", coach: "Coach", patrimonio: "Obiettivo", spese: "Spese per categoria", casa: "Conto di casa" };
 const SETTING_LABELS = {
   goalName: "Nome dell'obiettivo", goal: "Obiettivo", pacPct: "PAC, % del netto", extraPct: "Extra, % del netto", trading: "Trading al mese", buffer: "Soglia sul conto principale",
   saxoPct: "Quota Saxo, %", eurDkk: "Cambio EUR/DKK", mainAccount: "Conto stipendio", investAccount: "Conto investimenti", extraAccount: "Conto Extra", tradingAccount: "Conto trading",

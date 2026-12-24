@@ -1,6 +1,7 @@
 // Movimenti: elenco per mese, analisi, aggiunta e modifica, import CSV, categorie e regole.
 import * as L from "./logic.js";
 import * as M from "./mutate.js";
+import { Columns } from "./charts.jsx";
 import { Icon, CatIcon, Money, Sheet, Seg, Field, Switch, numText } from "./parts.jsx";
 const { useState, useEffect, useMemo } = React;
 const { fmt } = L;
@@ -89,7 +90,7 @@ function Analisi({ state, mk, setMk, onOpen }) {
   const end = [now, all[all.length - 1] || now].sort()[1], span = all.length ? all[0] : now;
   const cols = []; for (let k = end; k >= span && cols.length < 6; k = L.shiftMonth(k, -1)) cols.unshift(k);
   const tot = (k) => Object.values(catTotals(flows, k)).reduce((a, v) => a + v, 0);
-  const max = Math.max(...cols.map(tot), 1), cur = cols.includes(mk) ? mk : cols[cols.length - 1];
+  const cur = cols.includes(mk) ? mk : cols[cols.length - 1];
   const past = all.filter((k) => k < now && k !== cur).slice(-6);
   const now_ = catTotals(flows, cur), avg = {};
   past.forEach((k) => Object.entries(catTotals(flows, k)).forEach(([c, v]) => { avg[c] = (avg[c] || 0) + v / past.length; }));
@@ -98,10 +99,8 @@ function Analisi({ state, mk, setMk, onOpen }) {
   return (
     <>
       <Seg label="Cosa guardare" value={what} onChange={setWhat} options={[["out", "Le tue uscite"], ["in", "Entrate"], ...(shared.size ? [["casa", "Conto di casa"]] : [])]} />
-      <div className="cols">
-        {cols.map((k) => <button key={k} aria-pressed={k === cur} onClick={() => setMk(k)} aria-label={`${L.monthName(k)}: ${fmt(tot(k))} DKK`}><i>{tot(k) ? `${(tot(k) / 1000).toFixed(1).replace(".", ",")}k` : "0"}</i><span style={{ height: `${Math.max(2, (tot(k) / max) * 100)}%` }} /><em>{L.monthName(k, false).slice(0, 3)}</em></button>)}
-      </div>
-      <div className="big"><small>{L.monthName(cur)}</small><Money v={total} />{past.length > 0 && cur !== now && total > 0 && <p className="note">{total > mean ? `${fmt(total - mean)} DKK sopra` : `${fmt(mean - total)} DKK sotto`} la media degli altri mesi ({fmt(mean)}).</p>}</div>
+      <div className="cols-w"><Columns name="Totale per mese" tone={what === "in" ? "in" : "out"} data={cols.map((k) => ({ k, v: tot(k) }))} sel={cur} onSel={setMk} mean={past.length > 1 ? mean : 0} />{past.length > 1 && <p className="keys"><span><i className="k dash" />media degli altri mesi <b>{fmt(mean)}</b></span></p>}</div>
+      <div className="head cat-h"><h2>{L.monthName(cur).replace(/^./, (c) => c.toUpperCase())}</h2>{past.length > 1 && cur !== now && total > 0 && <span className="note">{fmt(Math.abs(total - mean))} {total > mean ? "sopra" : "sotto"} la media</span>}</div>
       {rows.length === 0 && <div className="empty"><b>Niente da analizzare</b><p>Non ci sono movimenti di questo tipo a {L.monthName(cur, false)}.</p></div>}
       <div className="bars">
         {rows.map(([c, v]) => (

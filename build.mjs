@@ -22,7 +22,7 @@ await build({
 
 // la versione dipende dal contenuto: cambia solo se cambia davvero qualcosa
 const hash = createHash("sha256");
-for (const f of ["index.html", "style.css", "app.js", "manifest.webmanifest", "fonts/manrope.woff2"]) hash.update(readFileSync(f));
+for (const f of ["index.html", "style.css", "app.js", "manifest.webmanifest", "fonts/schibsted.woff2", "fonts/figtree.woff2"]) hash.update(readFileSync(f));
 const version = hash.digest("hex").slice(0, 12);
 writeFileSync("sw.js", readFileSync("sw.js.template", "utf8").replace("__VERSION__", version));
 console.log("sw.js versione", version);
@@ -32,8 +32,8 @@ const html = readFileSync("index.html", "utf8")
   .replace(/<meta name="theme-color"[^>]*>\n/g, "").replace(/<link rel="(manifest|icon|apple-touch-icon)"[^>]*>\n/g, "")
   .replace(/<div class="update-bar"[\s\S]*?<\/div>\n<\/div>\n/, "")
   .replace(/<script>\n\/\/ chiede al browser[\s\S]*?<\/script>\n/, "")
-  .replace("</title>", `</title>\n<meta name="claude:search" content="Libretto: app di finanza personale in italiano. Conti, movimenti, investimenti, piano mensile e un obiettivo disegnato come una casa in pietra che si costruisce. Un coach collegato a Claude risponde sui dati e propone modifiche da confermare. Budget tracker, registro spese, patrimonio.">`);
+  .replace("</title>", `</title>\n<meta name="claude:search" content="Libretto: app di finanza personale in italiano. Conti, movimenti, investimenti, piano mensile grafici del patrimonio, del ritmo di spesa e un obiettivo di capitale. Un coach collegato a Claude risponde sui dati e propone modifiche da confermare. Budget tracker, registro spese, patrimonio.">`);
 mkdirSync("artifact/fonts", { recursive: true });
 mkdirSync("artifact/vendor", { recursive: true });
 writeFileSync("artifact/index.html", html);
-for (const f of ["app.js", "style.css", "fonts/manrope.woff2", "vendor/react.production.min.js", "vendor/react-dom.production.min.js"]) copyFileSync(f, "artifact/" + f);
+for (const f of ["app.js", "style.css", "fonts/schibsted.woff2", "fonts/figtree.woff2", "vendor/react.production.min.js", "vendor/react-dom.production.min.js"]) copyFileSync(f, "artifact/" + f);

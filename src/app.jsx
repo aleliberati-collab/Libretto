@@ -4,7 +4,8 @@ import * as M from "./mutate.js";
 import { tips, todos } from "./tips.js";
 import { inClaude, localStore, claudeStore } from "./store.js";
 import { apiKey, MODELS } from "./coach.js";
-import { Icon, CatIcon, Money, Sheet, Seg, Field, Switch, numText, StoneHouse, Trend } from "./parts.jsx";
+import { Icon, CatIcon, Money, Sheet, Seg, Field, Switch, numText } from "./parts.jsx";
+import { WealthChart, PaceChart, Columns, Ring, RANGES, inRange, ticks, short } from "./charts.jsx";
 import { Movimenti, TxSheet, Categorie, CsvImport, catTotals } from "./movimenti.jsx";
 import { Coach, Tip, loadChat } from "./coach.jsx";
 const { useState, useEffect, useRef } = React;
@@ -80,7 +81,7 @@ function App() {
   if (problem && !state) return <div className="start"><h1>Libretto</h1><p>{problem.msg}</p>{problem.dead && !inClaude && <label className="btn">Ripristina un backup<input className="vh" type="file" accept=".json,.txt,application/json,text/plain" onChange={restore} /></label>}{bar}</div>;
   if (state === undefined) return <div className="start"><h1>Libretto</h1><p>Apro i tuoi dati…</p></div>;
   if (state === null) return (
-    <div className="welcome"><div className="wel-top"><h1>Libretto</h1><p>I tuoi conti, i tuoi investimenti e la casa che stai costruendo, una pietra alla volta.</p><StoneHouse pct={34} label="Una casa in pietra in costruzione" /></div>
+    <div className="welcome"><div className="wel-top"><h1>Libretto</h1><p>Conti, investimenti e obiettivo in un colpo d'occhio, con un coach che legge i tuoi numeri.</p></div>
       <div className="wel-act"><label className="btn wide">Ho già un backup<input className="vh" type="file" accept=".json,.txt,application/json,text/plain" onChange={restore} /></label><button className="btn wide line" onClick={() => setState(L.seedState())}>Parto da zero</button><p className="note">{inClaude ? "I dati restano nell'archivio privato di questa pagina, visibile solo a te." : "I dati restano su questo telefono."}</p></div>{bar}</div>
   );
 
@@ -88,7 +89,7 @@ function App() {
   const title = NAV.find((n) => n[0] === tab)[1];
   return (
     <div className={"app " + tab}>
-      {tab === "oggi" ? <Hero state={state} onSettings={() => openSheet("settings")} /> : <header className="top"><h1>{title}</h1><button className="ico" onClick={() => openSheet("settings")} aria-label="Impostazioni"><Icon name="gear" /></button></header>}
+      {tab === "oggi" ? <Hero state={state} go={go} onSettings={() => openSheet("settings")} /> : <header className="top"><h1>{title}</h1><button className="ico" onClick={() => openSheet("settings")} aria-label="Impostazioni"><Icon name="gear" /></button></header>}
       <main>
         {(saveErr || problem) && <p className="err bar" role="alert">{saveErr || problem.msg}</p>}
         {tab === "oggi" && <Oggi {...page} ask={(q) => { setFirst(q); setTab("coach"); window.scrollTo(0, 0); }} />}
@@ -115,48 +116,69 @@ function App() {
 
 // ---------- Oggi ----------
 function Hero({ state, onSettings }) {
-  const cap = L.goalCapitalOf(state).total, goal = Number(state.settings.goal) || 0, pct = goal > 0 ? (cap / goal) * 100 : 0;
+  const [range, setRange] = useState("6m"), [sel, setSel] = useState(null);
+  const pts = inRange(state.netWorthHistory || [], range), ok = pts.length > 1, net = L.totalNetWorth(state);
+  const cur = ok && sel !== null ? pts[Math.min(sel, pts.length - 1)] : null, val = cur ? cur.value : net, diff = ok ? val - pts[0].value : 0;
   return (
     <header className="hero">
-      <div className="hero-top"><span>{new Date().toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long" })}</span><button className="ico" onClick={onSettings} aria-label="Impostazioni"><Icon name="gear" /></button></div>
-      <h1>{state.settings.goalName || "Obiettivo"}</h1>
-      <p className="hero-n">{fmt(cap)}<small> DKK</small></p>
-      <p className="hero-s">{pct >= 100 ? "Traguardo raggiunto" : <><b>{pctText(pct)}</b> di {fmt(goal)}, mancano {fmt(Math.max(0, goal - cap))}</>}</p>
-      <StoneHouse pct={pct} label={`Casa in costruzione, completa al ${pctText(pct)}`} />
+      <div className="hero-top"><h1>Patrimonio</h1><button className="ico" onClick={onSettings} aria-label="Impostazioni"><Icon name="gear" /></button></div>
+      <p className="hero-n">{fmt(val)}<small> DKK</small></p>
+      <p className="hero-s">{ok ? <><b>{diff < 0 ? "−" : "+"}{fmt(Math.abs(diff))}</b> {cur ? `al ${L.dateLabel(cur.date)}` : `dal ${L.dateLabel(pts[0].date)}`}</> : "Oggi"}</p>
+      <WealthChart points={pts} sel={sel} onSel={setSel} height={216} edge={16} />
+      {ok && <Seg label="Periodo" value={range} onChange={(k) => { setRange(k); setSel(null); }} options={RANGES} />}
     </header>
+  );
+}
+function Goal({ state }) {
+  const cap = L.goalCapitalOf(state).total, goal = Number(state.settings.goal) || 0, pct = goal > 0 ? Math.min(100, (cap / goal) * 100) : 0;
+  const stops = goal > 0 ? ticks(0, goal, 3).filter((v) => v > 0 && v <= goal * 0.9) : [];
+  return (
+    <section className="goal"><Head>{state.settings.goalName || "Obiettivo"}</Head>
+      <div className="goal-n"><b>{pctText(pct)}</b><span>{fmt(cap)}<small> di {fmt(goal)} DKK</small></span></div>
+      <div className="goal-bar" role="img" aria-label={`${pctText(pct)} dell'obiettivo`}><i style={{ width: `${pct}%` }} />{stops.map((v) => <u key={v} style={{ left: `${(v / goal) * 100}%` }} />)}</div>
+      <div className="goal-x">{[...stops, goal].map((v) => <span key={v} style={{ left: `${goal ? (v / goal) * 100 : 100}%` }}>{short(v)}</span>)}</div>
+      <p className="note">{pct >= 100 ? "Traguardo raggiunto." : `Mancano ${fmt(goal - cap)} DKK.`}</p></section>
   );
 }
 const Head = ({ children, action, onAction }) => <div className="head"><h2>{children}</h2>{action && <button className="link in" onClick={onAction}>{action}</button>}</div>;
 
 function Oggi({ state, go, ask }) {
   const mk = L.monthOf(L.todayISO()), shared = L.sharedAccountNames(state.accounts), flows = L.personalFlows(state.transactions, shared);
-  const mine = flows.filter((f) => L.monthOf(f.date) === mk), S = (l, k) => l.filter((f) => f.kind === k).reduce((a, f) => a + f.amount, 0);
-  const past = [...new Set(flows.map((f) => L.monthOf(f.date)))].filter((k) => k < mk).sort().slice(-6), avg = (k) => (past.length ? S(flows.filter((f) => past.includes(L.monthOf(f.date))), k) / past.length : 0);
-  const inc = S(mine, "in"), out = S(mine, "out"), top = Math.max(inc, out, avg("in"), avg("out"), 1), T = todos(state, { backupDays: inClaude ? 30 : 14 }), tip = tips(state).find((t) => t.id !== "stale");
-  const net = L.totalNetWorth(state), h = state.netWorthHistory || [], n = new Date(), cut = L.localISO(new Date(n.getFullYear(), n.getMonth(), n.getDate() - 30)), base = [...h].reverse().find((p) => p.date <= cut);
-  const cats = Object.entries(catTotals(flows.filter((f) => f.kind === "out"), mk)).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  // se il mese è ancora vuoto mostro l'ultimo con dati, dicendolo
+  const keys = flows.map((f) => L.monthOf(f.date)).filter((k) => k <= mk).sort(), show = keys.length ? keys[keys.length - 1] : mk;
+  const mine = flows.filter((f) => L.monthOf(f.date) === show), S = (k) => mine.filter((f) => f.kind === k).reduce((a, f) => a + f.amount, 0), inc = S("in"), out = S("out");
+  const T = todos(state, { backupDays: inClaude ? 30 : 14 }), tip = tips(state).find((t) => t.id !== "stale");
+  const cats = Object.entries(catTotals(flows.filter((f) => f.kind === "out"), show)).sort((a, b) => b[1] - a[1]).slice(0, 5);
   const house = state.transactions.filter((t) => t.type === "out" && shared.has(t.account) && L.monthOf(t.date) === mk).reduce((a, t) => a + t.amount, 0), quota = mine.filter((f) => f.category === "Quota casa").reduce((a, f) => a + f.amount, 0);
   const sec = {
     dafare: T.length > 0 && <section key="dafare" className="todo"><Head>Da fare</Head>{T.map((t) => <button key={t.id} onClick={() => go(t.go)}><i /><span><b>{t.head}</b><small>{t.sub}</small></span><Icon name="next" size={18} /></button>)}</section>,
-    mese: <section key="mese"><Head action="Analisi" onAction={() => go({ tab: "movimenti", view: "analisi" })}>{L.monthName(mk, false).replace(/^./, (c) => c.toUpperCase())}</Head>
-      {mine.length === 0 ? <p className="lead">Ancora nessun movimento questo mese.</p> : <p className="lead">{inc >= out ? <>Ti restano <b>{fmt(inc - out)} DKK</b></> : <>Uscite sopra le entrate di <b>{fmt(out - inc)} DKK</b></>}</p>}
-      {mine.length > 0 && <><div className="flow">{[["Entrate", inc, avg("in"), "in"], ["Uscite", out, avg("out"), "out"]].map(([l, v, a, k]) => <div key={k}><span>{l}</span><b>{fmt(v)}</b><div className={"track " + k}><i style={{ width: `${(v / top) * 100}%` }} />{a > 0 && <u style={{ left: `${(a / top) * 100}%` }} />}</div></div>)}</div>
-      {past.length > 0 && <p className="note">La tacca segna un mese intero medio: entrate {fmt(avg("in"))}, uscite {fmt(avg("out"))}.</p>}</>}</section>,
+    mese: <section key="mese"><Head action="Analisi" onAction={() => go({ tab: "movimenti", view: "analisi", month: show })}>{`Uscite di ${L.monthName(show, false)}`}</Head>
+      <PaceChart outs={flows.filter((f) => f.kind === "out")} mk={show} today={L.todayISO()} />
+      <div className="duo"><div><i className="k in" /><span>Entrate</span><b>{fmt(inc)}</b></div><div><i className="k out" /><span>Uscite</span><b>{fmt(out)}</b></div><div><span>{inc >= out ? "Restano" : "In rosso di"}</span><b className={inc >= out ? "pos" : "neg"}>{fmt(Math.abs(inc - out))}</b></div></div>
+      {show !== mk && <p className="note">{L.monthName(mk, false).replace(/^./, (c) => c.toUpperCase())} non ha ancora movimenti: questo è l'ultimo mese con dati.</p>}</section>,
     schede: state.cards.length > 0 && <section key="schede" className="cards">{state.cards.map((c) => { const r = M.cardValue(state, c), over = c.riferimento && r.value > c.riferimento; return <button key={c.id} onClick={() => go({ tab: "movimenti", ids: r.ids, label: c.titolo })}><span>{c.titolo}</span><b>{c.misura === "conteggio" ? fmt(r.value) : <Money v={r.value} />}</b>{c.riferimento ? <div className={"track" + (over ? " over" : "")}><i style={{ width: `${Math.min(100, (r.value / c.riferimento) * 100)}%` }} /></div> : null}<small>{M.CARD_PERIODS[c.periodo]}{c.riferimento ? `, su ${fmt(c.riferimento)}` : ""}</small></button>; })}</section>,
     coach: <section key="coach" className="ask-home"><Head action="Apri" onAction={() => go({ tab: "coach" })}>Coach</Head>{tip && <Tip t={tip} onGo={go} />}<form onSubmit={(e) => { e.preventDefault(); const v = e.target.elements.q.value.trim(); v ? ask(v) : go({ tab: "coach" }); }}><input id="home-domanda" name="q" type="text" autoComplete="off" placeholder="Chiedi al coach" aria-label="Chiedi al coach" /><button className="ico fill" aria-label="Invia"><Icon name="send" size={20} /></button></form></section>,
-    patrimonio: <section key="patrimonio"><Head action="Dettagli" onAction={() => go({ tab: "patrimonio" })}>Patrimonio</Head><div className="big in-row"><Money v={net} />{base && Math.abs(net - base.value) >= 1 && <span className={net < base.value ? "neg" : "pos"}>{L.fmtSigned(net - base.value)}<small> in 30 giorni</small></span>}</div><Trend history={h} height={96} compact /></section>,
-    spese: cats.length > 0 && <section key="spese"><Head>Dove vanno le uscite</Head><div className="bars">{cats.map(([c, v]) => <button key={c} onClick={() => go({ tab: "movimenti", ids: mine.filter((f) => f.kind === "out" && f.category === c).map((f) => f.id), label: `${c}, questo mese` })}><CatIcon cat={c} /><span className="bar-t"><span><b>{c}</b><b>{fmt(v)}</b></span><span className="track"><i style={{ width: `${(v / cats[0][1]) * 100}%`, background: L.catColor(c) }} /></span></span></button>)}</div></section>,
+    patrimonio: <Goal key="patrimonio" state={state} />,
+    spese: cats.length > 0 && <section key="spese"><Head>Dove vanno le uscite</Head><div className="bars">{cats.map(([c, v]) => <button key={c} onClick={() => go({ tab: "movimenti", ids: mine.filter((f) => f.kind === "out" && f.category === c).map((f) => f.id), label: `${c}, ${L.monthName(show, false)}` })}><CatIcon cat={c} /><span className="bar-t"><span><b>{c}</b><b>{fmt(v)}</b></span><span className="track"><i style={{ width: `${(v / cats[0][1]) * 100}%`, background: L.catColor(c) }} /></span></span></button>)}</div></section>,
     casa: shared.size > 0 && <section key="casa"><Head>Conto di casa</Head><div className="kv"><span>Spese della coppia</span><b>{fmt(house)}</b></div><div className="kv"><span>La tua quota versata</span><b>{fmt(quota)}</b></div></section>,
   };
   return <div className="page">{state.settings.home.map((k) => sec[k])}</div>;
 }
 
 // ---------- Patrimonio ----------
-const BUCKET_COLOR = { saxo: "var(--b1)", revolut_pac: "var(--b2)", satellite: "var(--b3)", company_stock: "var(--b4)", crypto: "var(--b5)" };
+// colore fisso per ogni voce e ordine fisso: i vicini si distinguono sempre, anche per chi confonde i colori
+const PARTS = [["saxo", 1], ["revolut_pac", 2], ["company_stock", 3], ["satellite", 4], ["crypto", 5]];
+// variazione mese per mese: ultimo valore del mese meno ultimo valore del mese prima
+function monthly(h) {
+  const last = {}; h.forEach((p) => { last[L.monthOf(p.date)] = p.value; });
+  const ks = Object.keys(last).sort();
+  return ks.map((k, i) => ({ k, end: last[k], v: i ? last[k] - last[ks[i - 1]] : 0 }));
+}
 function Patrimonio({ state, openSheet }) {
+  const mm = monthly(state.netWorthHistory || []), moves = mm.slice(1).slice(-6), [pick, setPick] = useState(null);
   const all = M.listItems(state), inv = all.filter((x) => x.ref.kind === "invest"), acc = all.filter((x) => x.ref.kind === "account" || x.ref.kind === "sub"), dep = all.filter((x) => x.ref.kind === "deposit");
   const sum = (l) => l.reduce((a, x) => a + x.value, 0), net = sum(all), cap = L.goalCapitalOf(state).total;
-  const parts = [...L.INVEST_BUCKETS.map((b) => ({ k: b.key, label: b.label.replace(/ \(.*\)$/, ""), v: sum(inv.filter((x) => x.bucket === b.key)), c: BUCKET_COLOR[b.key] })), { k: "dep", label: "Depositi", v: sum(dep), c: "var(--b6)" }, { k: "cash", label: "Conti", v: sum(acc), c: "var(--b7)" }].filter((p) => p.v > 0).sort((a, b) => b.v - a.v);
+  const parts = [...PARTS.map(([k, n]) => ({ k, label: L.INVEST_BUCKETS.find((b) => b.key === k).label.replace(/ \(.*\)$/, ""), v: sum(inv.filter((x) => x.bucket === k)), c: `var(--b${n})` })), { k: "dep", label: "Depositi", v: sum(dep), c: "var(--b6)" }, { k: "cash", label: "Conti", v: sum(acc), c: "var(--b7)" }].filter((p) => p.v > 0), whole = parts.reduce((a, p) => a + p.v, 0);
   const Row = ({ x }) => (
     <button className={"item" + (x.ref.kind === "sub" ? " sub" : "")} onClick={() => openSheet("item", { ref: x.ref })}>
       <span><b>{x.name}</b>{(x.goal || x.shared || x.end || x.rate > 0) && <small>{[x.goal && "conta per l'obiettivo", x.shared && "conto di casa", x.rate > 0 && `${numText(x.rate)}%`, x.end && `fino al ${L.dateLabel(x.end)}`].filter(Boolean).join(" · ")}</small>}</span><b className={x.value < 0 ? "neg" : ""}>{x.value < 0 ? "−" : ""}{fmt(Math.abs(x.value))}</b>
@@ -166,9 +188,11 @@ function Patrimonio({ state, openSheet }) {
   return (
     <div className="page">
       <section className="wealth"><div className="big"><Money v={net} /><p className="note">{fmt(cap)} contano per l'obiettivo.</p></div>
-        <Trend history={state.netWorthHistory || []} />
         <button className="btn wide" onClick={() => openSheet("saldi")}><Icon name="edit" size={18} /> Aggiorna tutti i saldi</button></section>
-      {net > 0 && <section><Head>Come è diviso</Head><div className="stack-bar" role="img" aria-label={parts.map((p) => `${p.label} ${Math.round((p.v / net) * 100)}%`).join(", ")}>{parts.map((p) => <i key={p.k} style={{ flexGrow: p.v, background: p.c }} />)}</div><div className="legend">{parts.map((p) => <span key={p.k}><i style={{ background: p.c }} />{p.label}<b>{p.v / net < 0.01 ? "<1" : Math.round((p.v / net) * 100)}%</b></span>)}</div></section>}
+      {whole > 0 && <section><Head>Come è diviso</Head><Ring parts={parts} total={whole} label="Divisione del patrimonio" /></section>}
+      {moves.length > 0 && <section><Head>Quanto cambia ogni mese</Head><Columns name="Variazione del patrimonio per mese" data={moves} signed sel={pick || moves[moves.length - 1].k} onSel={setPick} height={210} />
+        <p className="note">Versamenti e andamento dei mercati insieme, da fine mese a fine mese.</p>
+        <details><summary>Valori a fine mese</summary>{[...mm].reverse().map((m, i) => <div className="kv" key={m.k}><span>{L.monthName(m.k)}</span><b>{fmt(m.end)}{i < mm.length - 1 && <em className={m.v < 0 ? "neg" : "pos"}> {L.fmtSigned(m.v)}</em>}</b></div>)}</details></section>}
       <Group title="Investimenti" list={inv} kind="invest" /><Group title="Conti" list={acc} kind="account" /><Group title="Depositi" list={dep} kind="deposit" />
     </div>
   );
@@ -240,7 +264,7 @@ function Piano({ state, commit, openSheet }) {
   const net = L.parseNum(salary) || 0, bal = L.parseNum(mainText) || 0;
   const pac = (net * st.pacPct) / 100, extra = (net * st.extraPct) / 100, trading = net > 0 ? Number(st.trading) || 0 : 0, sweep = net > 0 ? Math.max(0, bal - pac - extra - trading - st.buffer) : 0;
   const invest = pac + sweep, saxo = (invest * st.saxoPct) / 100, revolut = invest - saxo, left = bal - pac - extra - trading - sweep;
-  const parts = [["PAC", pac, "var(--b1)"], ["Extra", extra, "var(--b2)"], ["Trading", trading, "var(--b4)"], ["Sweep", sweep, "var(--b3)"], ["Resta", Math.max(0, left), "var(--b7)"]].filter((p) => p[1] > 0.004);
+  const parts = [["PAC", pac, "var(--b1)"], ["Sweep", sweep, "var(--b2)"], ["Extra", extra, "var(--b3)"], ["Trading", trading, "var(--b4)"], ["Resta", Math.max(0, left), "var(--rest)"]].filter((p) => p[1] > 0.004);
   const S = (n) => L.shortAcc(n);
   const steps = [[extra, `${S(st.mainAccount)} → ${S(st.extraAccount)}`, `${st.extraPct}% del netto`], [trading, `${S(st.mainAccount)} → ${S(st.tradingAccount)}`, "quota fissa del mese"], [invest, `${S(st.mainAccount)} → ${S(st.investAccount)}`, sweep > 0.004 ? `PAC ${fmt(pac)} + sweep ${fmt(sweep)}` : `${st.pacPct}% del netto`], [saxo, `${S(st.investAccount)} → Saxo`, `${st.saxoPct}%`], [revolut, `${S(st.investAccount)} → Revolut`, `${100 - st.saxoPct}%, circa ${fmt(revolut / st.eurDkk)} EUR`]].filter((x) => x[0] > 0.004);
   const broken = PLAN_ACC.filter(([k]) => !L.accountExists(state, st[k]) && !(k === "tradingAccount" && !trading));

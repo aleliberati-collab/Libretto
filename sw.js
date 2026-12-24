@@ -1,6 +1,6 @@
 // Service worker di Libretto: tiene l'app disponibile offline.
 // VERSION viene sostituita da build.mjs a ogni build: cambia la cache e fa partire l'aggiornamento.
-const VERSION = "c6d677d7a865";
+const VERSION = "9ffb5f3f204f";
 const CACHE = "libretto-" + VERSION;
 const SHELL = [
   "./",
@@ -8,7 +8,8 @@ const SHELL = [
   "style.css",
   "app.js",
   "manifest.webmanifest",
-  "fonts/manrope.woff2",
+  "fonts/schibsted.woff2",
+  "fonts/figtree.woff2",
   "vendor/react.production.min.js",
   "vendor/react-dom.production.min.js",
   "icons/icon-192.png",

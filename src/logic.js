@@ -3,13 +3,13 @@
 const DEFAULT_CATEGORIES_OUT = ["Casa", "Cibo", "Trasporti", "Viaggi", "Svago", "Salute", "Altro", "Utenze", "Spesa", "Shopping", "Abbonamento"];
 const DEFAULT_CATEGORIES_IN = ["Stipendio", "RSU/Bonus", "Rimborso", "Altro", "Interessi"];
 const CAT_COLORS = {
-  Casa: "#2F6FDE", Spesa: "#0E9F8E", Cibo: "#E2711D", Trasporti: "#7C5CE0", Viaggi: "#1397B5", Svago: "#D13F9A",
-  Salute: "#D2364A", Utenze: "#C28A00", Shopping: "#A2509B", Abbonamento: "#5B7083", Altro: "#8A7A66",
-  Stipendio: "#0F8A55", "RSU/Bonus": "#0F8A55", Rimborso: "#4C9A2A", Interessi: "#1397B5",
-  Trasferimento: "#6B7484", "Quota casa": "#4A6FA5",
+  Casa: "#008A7E", Spesa: "#6B9A1E", Cibo: "#EB6A14", Trasporti: "#6A4FCF", Viaggi: "#3B82D6", Svago: "#C93A6B",
+  Salute: "#D8453E", Utenze: "#C99700", Shopping: "#A44BB0", Abbonamento: "#4A6B8A", Altro: "#8A7A66",
+  Stipendio: "#008A7E", "RSU/Bonus": "#008A7E", Rimborso: "#6B9A1E", Interessi: "#3B82D6",
+  Trasferimento: "#74807F", "Quota casa": "#2F9C93",
 };
 // tavolozza per categorie personalizzate, assegnata in modo stabile via hash del nome
-const CUSTOM_PALETTE = ["#2F6FDE", "#E2711D", "#7C5CE0", "#1397B5", "#D13F9A", "#0F8A55", "#8A7A66", "#C28A00", "#4A6FA5", "#A2509B"];
+const CUSTOM_PALETTE = ["#008A7E", "#EB6A14", "#6A4FCF", "#C99700", "#C93A6B", "#3B82D6", "#6B9A1E", "#A44BB0", "#4A6B8A", "#8A7A66"];
 function catColor(cat) {
   if (CAT_COLORS[cat]) return CAT_COLORS[cat];
   let hash = 0;
@@ -58,7 +58,7 @@ const DEFAULT_SETTINGS = {
   bondPct: 40,
   bondFrom: "",
   // Home: sezioni mostrate, in ordine
-  home: ["dafare", "mese", "schede", "coach", "patrimonio"],
+  home: ["mese", "patrimonio", "dafare", "schede", "coach"],
   coachNote: "",
   coachAuto: false,
 };
@@ -118,6 +118,8 @@ function migrate(parsed) {
   if (!parsed.categoriesIn) parsed.categoriesIn = DEFAULT_CATEGORIES_IN;
   if (parsed.lastBackupDate === undefined) parsed.lastBackupDate = null;
   parsed.settings = { ...DEFAULT_SETTINGS, ...(parsed.settings || {}) };
+  // chi non ha mai toccato la Home passa al nuovo ordine, con i grafici in testa
+  if (parsed.settings.home.join() === "dafare,mese,schede,coach,patrimonio") parsed.settings.home = DEFAULT_SETTINGS.home;
   if (!parsed.rules) parsed.rules = DEFAULT_RULES;
   // regole imparate per la destinazione dei trasferimenti nell'import CSV: { match, to }
   if (!parsed.transferRules) parsed.transferRules = [];
