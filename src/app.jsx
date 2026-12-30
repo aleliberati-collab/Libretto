@@ -57,14 +57,18 @@ function App() {
 
   // backup: su Android condivisione verso Drive; altrove (e dentro Claude) scarica il file
   const backup = async () => {
-    const text = JSON.stringify(ref.current, null, 2), base = `${L.todayISO()}_libretto`, done = () => { setState((s) => ({ ...s, lastBackupDate: L.todayISO() })); say("Backup salvato"); };
+    const text = JSON.stringify(ref.current, null, 2), base = `${L.todayISO()}_libretto`, done = (msg = "Backup salvato") => { setState((s) => ({ ...s, lastBackupDate: L.todayISO() })); say(msg); };
     try {
       if (inClaude) { const d = await window.claude.use("downloads"); if (!d) return say("Qui non si possono salvare file"); await d.save({ filename: base + ".json", data: new Blob([text], { type: "application/json" }) }); return done(); }
-      // Chrome per Android non condivide i .json: in quel caso parte un .txt con lo stesso contenuto
-      const files = [new File([text], base + ".json", { type: "application/json" }), new File([text], base + ".txt", { type: "text/plain" })];
-      const f = navigator.canShare && files.find((x) => { try { return navigator.canShare({ files: [x] }); } catch (e) { return false; } });
-      if (f) { await navigator.share({ files: [f], title: "Backup Libretto" }); return done(); }
-      const a = document.createElement("a"); a.href = URL.createObjectURL(files[0]); a.download = files[0].name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); done();
+      // Chrome per Android rifiuta i .json al momento dell'invio (canShare dice comunque sì): si condivide un .txt
+      // con lo stesso contenuto. Se la condivisione fallisce, il file viene scaricato.
+      const txt = new File([text], base + ".txt", { type: "text/plain" });
+      if (navigator.canShare && navigator.canShare({ files: [txt] })) {
+        try { await navigator.share({ files: [txt], title: "Backup Libretto" }); return done(); }
+        catch (e) { if (e && e.name === "AbortError") return; }
+      }
+      const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "application/json" })); a.download = base + ".json";
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); done("Backup scaricato in Download");
     } catch (e) { if (!e || (e.name !== "AbortError" && !/declin|cancel/.test(e.code || ""))) say("Backup non riuscito, riprova"); }
   };
   const restore = (e) => {
