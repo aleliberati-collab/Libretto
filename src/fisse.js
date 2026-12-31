@@ -52,7 +52,7 @@ export function fixedStats(state, today = todayISO()) {
     const stopped = !manual && (!last || last < shiftMonth(cur, -(every + 1)));
     months.forEach((k) => { perMonth[k] += by[k] || 0; });
     const cat = item.category || (txs[0] && txs[0].category) || "";
-    return { item, cat, every, manual, last, stopped, once: manual ? Number(item.amount) : once, monthly: (manual ? Number(item.amount) : once) / every, ids: txs.map((t) => t.id), shared: txs.some((t) => shared.has(t.account)) };
+    return { item, cat, every, manual, last, stopped, once: manual ? Number(item.amount) : once, monthly: (manual ? Number(item.amount) : once) / every, ids: txs.map((t) => t.id), shared: txs.filter((t) => shared.has(t.account)).length > txs.length / 2 };
   });
   // elettricità e wifi pagati dentro l'affitto: l'importo è quello di tutta la casa, conta la tua quota e si toglie dall'affitto.
   // Così il totale non cambia: si vede solo da cosa è fatto.
