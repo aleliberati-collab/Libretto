@@ -6,12 +6,18 @@ import { monthOf, shiftMonth, todayISO, sharedAccountNames, personalFlows, uid }
 export const EVERY = [[1, "Ogni mese"], [3, "Ogni 3 mesi"], [6, "Ogni 6 mesi"], [12, "Ogni anno"]];
 export const everyText = (n) => (EVERY.find((e) => e[0] === n) || EVERY[0])[1].toLowerCase();
 const WINDOW = 6;
+// le voci dell'elenco, sempre in quest'ordine: [chiave, nome, categoria per icona e colore, parole che la riconoscono]
+export const GROUPS = [
+  ["affitto", "Affitto", "Casa"], ["luce", "Elettricità", "Utenze", /elettric|corrente|\bluce\b|norlys|ørsted|andel energi/i], ["wifi", "Wifi", "Utenze", /wi-?fi|internet|fibra|hiper|fastspeed/i],
+  ["telefono", "Abbonamenti telefono", "Abbonamento", /telef|telia|iliad|telenor|telmore|lebara|vodafone|\btim\b|wind|mobil(?!epay)/i], ["streaming", "Abbonamenti streaming", "Svago", /netflix|prime video|disney|hbo|spotify|youtube|discovery|viaplay|dazn/i],
+  ["palestra", "Abbonamento palestra", "Salute", /palestra|gym|fitness/i], ["trasporti", "Trasporti", "Trasporti"], ["spesa", "Spesa supermercato", "Spesa"], ["vari", "Abbonamenti vari", "Abbonamento"],
+];
+const guess = (t) => (GROUPS.find((g) => g[3] && g[3].test(t)) || ["vari"])[0];
 // spese che di solito arrivano a rate trimestrali: sindacato e cassa disoccupazione
 const QUARTERLY = /krifa|a-kasse|fagforening/i;
 // categorie intere che sono fisse per natura, e quelle in cui un importo ripetuto è quasi sempre una spesa fissa
-const WHOLE = [["Casa", "Affitto e casa"], ["Spesa", "Spesa al supermercato"]];
-const SURE = ["Abbonamento", "Utenze", "Trasporti"];
-const NEVER = ["Casa", "Spesa", "Cibo", "Viaggi", "Svago", "Shopping"];
+const WHOLE = [["Casa", "Affitto, riscaldamento e acqua", "affitto"], ["Spesa", "Spesa supermercato", "spesa"], ["Trasporti", "Trasporti", "trasporti"]];
+const SURE = ["Abbonamento", "Utenze"];
 
 // descrizione ridotta alla parte che resta uguale ogni mese
 export const noteKey = (n) => (n || "").toLowerCase().split(/ [–—-] | \(/)[0].replace(/https?:\/\/|www\.|\.(dk|com|it|eu|net)\b/g, "").replace(/\d+/g, " ").replace(/\s+/g, " ").trim();
@@ -47,9 +53,19 @@ export function fixedStats(state, today = todayISO()) {
     months.forEach((k) => { perMonth[k] += by[k] || 0; });
     const cat = item.category || (txs[0] && txs[0].category) || "";
     return { item, cat, every, manual, last, stopped, once: manual ? Number(item.amount) : once, monthly: (manual ? Number(item.amount) : once) / every, ids: txs.map((t) => t.id), shared: txs.some((t) => shared.has(t.account)) };
-  }).sort((a, b) => b.monthly - a.monthly);
+  });
+  // elettricità e wifi pagati dentro l'affitto: l'importo è quello di tutta la casa, conta la tua quota e si toglie dall'affitto.
+  // Così il totale non cambia: si vede solo da cosa è fatto.
+  const rent = rows.find((r) => r.item.group === "affitto" && !r.item.inside && !r.stopped);
+  rows.filter((r) => r.item.inside).forEach((r) => {
+    const want = ((Number(r.item.amount) || 0) * share) / r.every;
+    r.inside = true; r.stopped = false; r.cat = "Utenze"; r.monthly = rent ? Math.min(want, rent.monthly) : want; r.once = r.monthly * r.every;
+    if (rent) { rent.monthly -= r.monthly; rent.cut = true; }
+  });
+  rows.sort((a, b) => b.monthly - a.monthly);
   const active = rows.filter((r) => !r.stopped);
-  return { rows: active, stopped: rows.filter((r) => r.stopped), total: active.reduce((a, r) => a + r.monthly, 0), months, perMonth, idsOf: (k) => { const s = new Set([...map.values()].flat().filter((t) => monthOf(t.date) === k).map((t) => t.id)); return [...s]; } };
+  const groups = GROUPS.map(([key, name, cat]) => { const l = active.filter((r) => (r.item.group || "vari") === key); return { key, name, cat, rows: l, monthly: l.reduce((a, r) => a + r.monthly, 0) }; });
+  return { groups, rows: active, stopped: rows.filter((r) => r.stopped), total: active.reduce((a, r) => a + r.monthly, 0), months, perMonth, idsOf: (k) => { const s = new Set([...map.values()].flat().filter((t) => monthOf(t.date) === k).map((t) => t.id)); return [...s]; } };
 }
 
 // fondo d'emergenza: voci segnate, più la soglia che resta sempre sul conto principale
@@ -73,14 +89,15 @@ export function emergency(state, today = todayISO()) {
   return { parts: parts.filter((p) => p[1] > 0), have, fixed, need, months: fixed > 0 ? have / fixed : null, real, realMonths: real > 0 ? have / real : null };
 }
 
-// spese che sembrano fisse e non sono ancora in elenco. sure = si possono aggiungere senza chiedere
+// spese ricorrenti che rientrano nelle voci e non sono ancora in elenco
 export function proposals(state, today = todayISO()) {
   const cur = monthOf(today), from = shiftMonth(cur, -WINDOW), taken = new Set([...assign(state).values()].flat().map((t) => t.id)), hidden = new Set(state.fixedHidden || []);
   const outs = state.transactions.filter((t) => t.type === "out" && monthOf(t.date) >= from && monthOf(t.date) <= cur), out = [];
   const has = (c) => (state.fixed || []).some((i) => i.category === c);
-  WHOLE.forEach(([category, name]) => { if (!has(category) && new Set(outs.filter((t) => t.category === category).map((t) => monthOf(t.date))).size > 1) out.push({ name, category, every: 1, sure: true }); });
+  WHOLE.forEach(([category, name, group]) => { if (!has(category) && new Set(outs.filter((t) => t.category === category).map((t) => monthOf(t.date))).size > 1) out.push({ name, category, group, every: 1 }); });
+  if ((has("Casa") || out.some((p) => p.category === "Casa"))) [["luce", "Elettricità"], ["wifi", "Wifi"]].forEach(([group, name]) => { if (!(state.fixed || []).some((i) => i.group === group) && !hidden.has(group)) out.push({ name, group, words: [], every: 1, inside: true }); });
   const groups = [];
-  [...outs].filter((t) => !taken.has(t.id) && !NEVER.includes(t.category)).sort((a, b) => (a.date < b.date ? 1 : -1)).forEach((t) => {
+  [...outs].filter((t) => !taken.has(t.id) && SURE.includes(t.category)).sort((a, b) => (a.date < b.date ? 1 : -1)).forEach((t) => {
     const k = noteKey(t.note), mk = monthOf(t.date);
     const g = groups.find((x) => k && x.keys.has(k)) || groups.find((x) => x.cat === t.category && Math.abs(t.amount - x.amount) <= x.amount * 0.03 && !x.months.has(mk));
     if (g) { if (k) g.keys.add(k); g.months.add(mk); g.list.push(t); }
@@ -95,18 +112,18 @@ export function proposals(state, today = todayISO()) {
     if (!quarterly && (steady < 2 || last < shiftMonth(cur, -2))) return;
     // una seconda parola entra solo se trova importi simili: così un acquisto qualsiasi non finisce tra gli abbonamenti
     const words = [...g.keys].filter((w, i) => i === 0 || (w.length >= 4 && outs.filter((t) => (t.note || "").toLowerCase().includes(w)).every((t) => Math.abs(t.amount - med) <= med * 0.15)));
-    if (!hidden.has(main)) out.push({ name: title(main), words, every: quarterly ? 3 : 1, amountSeen: med, sure: quarterly || SURE.includes(g.cat) });
+    if (!hidden.has(main)) out.push({ name: title(main), words, group: guess([...g.keys].join(" ")), every: quarterly ? 3 : 1, amountSeen: med });
   });
   return out;
 }
-export const toItem = ({ name, words, category, every, amount }) => ({ id: uid(), name, ...(category ? { category } : { words: words || [] }), every: every || 1, ...(Number(amount) > 0 ? { amount: Number(amount) } : {}) });
+export const toItem = ({ name, words, category, every, amount, group, inside }) => ({ id: uid(), name, group: group || guess(`${name} ${(words || []).join(" ")}`), ...(inside ? { inside: true } : {}), ...(category ? { category } : { words: words || [] }), every: every || 1, ...(Number(amount) > 0 ? { amount: Number(amount) } : {}) });
 
 // primo avvio della funzione: l'elenco parte già compilato con le spese riconosciute nei movimenti
 export function seedFixed(state) {
   if (Array.isArray(state.fixed)) return state;
   const base = { ...state, fixed: [] }, home = state.settings.home.includes("fisse") ? state.settings.home : state.settings.home.flatMap((k) => (k === "mese" ? [k, "fisse"] : [k]));
   return {
-    ...base, fixed: proposals(base).filter((p) => p.sure).map(toItem),
+    ...base, fixed: proposals(base).map(toItem),
     settings: { ...state.settings, home: home.includes("fisse") ? home : [...home, "fisse"] },
     deposits: state.deposits.map((d) => (d.ef === undefined ? { ...d, ef: /emergenza/i.test(d.name) } : d)),
     accounts: state.accounts.map((a) => ({ ...a, subaccounts: (a.subaccounts || []).map((x) => (x.ef === undefined ? { ...x, ef: /emergenza/i.test(x.name) } : x)) })),

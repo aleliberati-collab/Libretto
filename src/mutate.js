@@ -50,7 +50,7 @@ export const setSettings = (s, patch) => ({ ...s, settings: { ...s.settings, ...
 // ---------- spese fisse ----------
 export const addFixed = (s, p) => ({ ...s, fixed: [...(s.fixed || []), toItem(p)] });
 export const updateFixed = (s, id, p) => ({ ...s, fixed: s.fixed.map((x) => (x.id === id ? { ...toItem(p), id } : x)) });
-export const deleteFixed = (s, id) => { const x = s.fixed.find((i) => i.id === id); return { ...s, fixed: s.fixed.filter((i) => i.id !== id), fixedHidden: [...(s.fixedHidden || []), ...((x && x.words) || [])] }; };
+export const deleteFixed = (s, id) => { const x = s.fixed.find((i) => i.id === id); return { ...s, fixed: s.fixed.filter((i) => i.id !== id), fixedHidden: [...(s.fixedHidden || []), ...(x && x.words && x.words.length ? x.words : x && x.inside ? [x.group] : [])] }; };
 export const hideFixed = (s, key) => ({ ...s, fixedHidden: [...(s.fixedHidden || []), key] });
 
 // ---------- voci del patrimonio: conti, sottoconti, depositi, investimenti ----------
@@ -263,6 +263,7 @@ export function planOps(state, ops) {
         if (o.importo !== undefined) p.amount = amount(o.importo);
         if (!p.category && !p.words.length && !p.amount) throw "servono parole, categoria o importo";
         const old = (s.fixed || []).find((x) => x.name.toLowerCase() === p.name.toLowerCase());
+        if (old) { p.group = old.group; if (old.inside && p.amount) p.inside = true; }
         s = old ? updateFixed(s, old.id, p) : addFixed(s, p);
         const S = fixedStats(s), r = [...S.rows, ...S.stopped].find((x) => x.item.name === p.name);
         lines.push({ what: `Spesa fissa: ${p.name}`, to: r.stopped ? "nessun movimento recente" : `${fmt(r.monthly)} DKK al mese · ${everyText(p.every)}` });

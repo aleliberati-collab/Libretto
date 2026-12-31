@@ -34,7 +34,7 @@ export function snapshot(state) {
     ripartizione_target: { regola: mix.mode, azionario: mix.eq, difensivo: 100 - mix.eq },
     voci: listItems(state).map((x) => ({ nome: x.full, tipo: { account: "conto", sub: "sottoconto", deposit: "deposito", invest: "investimento" }[x.ref.kind], valore: x.value, ...(x.goal ? { conta_obiettivo: true } : {}), ...(x.shared ? { di_casa: true } : {}), ...(x.end ? { scadenza: x.end } : {}) })),
     mesi: Object.fromEntries(Object.keys(months).sort().reverse().slice(0, 7).map((k) => [k, months[k]])),
-    spese_fisse: { media_al_mese: Math.round(F.total), voci: F.rows.map((r) => ({ nome: r.item.name, al_mese: Math.round(r.monthly), cadenza: everyText(r.every) })), non_piu_viste: F.stopped.map((r) => r.item.name) },
+    spese_fisse: { media_al_mese: Math.round(F.total), voci: F.rows.map((r) => ({ voce: (r.item.group || "vari"), nome: r.item.name, al_mese: Math.round(r.monthly), cadenza: everyText(r.every) })), non_piu_viste: F.stopped.map((r) => r.item.name) },
     fondo_emergenza: { disponibile: Math.round(E.have), serve: Math.round(E.need), mesi_voluti: Number(state.settings.efMonths), mesi_coperti: E.months === null ? null : r2c(E.months), uscite_totali_medie: Math.round(E.real) },
     categorie_uscite: state.categoriesOut, categorie_entrate: state.categoriesIn,
     piano_di_questo_mese_registrato: planDone(state, monthOf(today)),
