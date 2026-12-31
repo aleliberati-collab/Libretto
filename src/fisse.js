@@ -98,7 +98,7 @@ export function proposals(state, today = todayISO()) {
   const cur = monthOf(today), from = shiftMonth(cur, -WINDOW), taken = new Set([...assign(state).values()].flat().map((t) => t.id)), hidden = new Set(state.fixedHidden || []);
   const outs = state.transactions.filter((t) => t.type === "out" && monthOf(t.date) >= from && monthOf(t.date) <= cur), out = [];
   const has = (c) => (state.fixed || []).some((i) => i.category === c);
-  WHOLE.forEach(([category, name, group]) => { if (!has(category) && new Set(outs.filter((t) => t.category === category).map((t) => monthOf(t.date))).size > 1) out.push({ name, category, group, every: 1, latest: group === "affitto" }); });
+  WHOLE.forEach(([category, name, group]) => { if (!has(category) && new Set(outs.filter((t) => t.category === category).map((t) => monthOf(t.date))).size > 1) out.push({ name, category, group, every: 1 }); });
   if ((has("Casa") || out.some((p) => p.category === "Casa"))) [["luce", "Elettricità"], ["wifi", "Wifi"]].forEach(([group, name]) => { if (!(state.fixed || []).some((i) => i.group === group) && !hidden.has(group)) out.push({ name, group, words: [], every: 1, inside: true }); });
   const groups = [];
   [...outs].filter((t) => !taken.has(t.id) && SURE.includes(t.category)).sort((a, b) => (a.date < b.date ? 1 : -1)).forEach((t) => {
