@@ -6,6 +6,7 @@ import {
 } from "./logic.js";
 import { listItems, planOps, HOME_SECTIONS, CARD_METRICS, CARD_PERIODS } from "./mutate.js";
 import { tips, todos, lastTxDate } from "./tips.js";
+import { fixedStats, emergency, everyText } from "./fisse.js";
 
 const KEY = "libretto-claude-key", MODEL = "libretto-claude-model";
 export const MODELS = [["claude-sonnet-5-6", "Sonnet 5.6, più accurato"], ["claude-haiku-5-5", "Haiku 5.5, più economico"]];
@@ -23,6 +24,7 @@ export function snapshot(state) {
     if (f.kind === "in") m.entrate = r2c(m.entrate + f.amount);
     else { m.uscite = r2c(m.uscite + f.amount); m.categorie[f.category] = r2c((m.categorie[f.category] || 0) + f.amount); }
   });
+  const F = fixedStats(state), E = emergency(state);
   const { phases, coachAuto, ...settings } = state.settings;
   return {
     oggi: today,
@@ -32,6 +34,8 @@ export function snapshot(state) {
     ripartizione_target: { regola: mix.mode, azionario: mix.eq, difensivo: 100 - mix.eq },
     voci: listItems(state).map((x) => ({ nome: x.full, tipo: { account: "conto", sub: "sottoconto", deposit: "deposito", invest: "investimento" }[x.ref.kind], valore: x.value, ...(x.goal ? { conta_obiettivo: true } : {}), ...(x.shared ? { di_casa: true } : {}), ...(x.end ? { scadenza: x.end } : {}) })),
     mesi: Object.fromEntries(Object.keys(months).sort().reverse().slice(0, 7).map((k) => [k, months[k]])),
+    spese_fisse: { media_al_mese: Math.round(F.total), voci: F.rows.map((r) => ({ nome: r.item.name, al_mese: Math.round(r.monthly), cadenza: everyText(r.every) })), non_piu_viste: F.stopped.map((r) => r.item.name) },
+    fondo_emergenza: { disponibile: Math.round(E.have), serve: Math.round(E.need), mesi_voluti: Number(state.settings.efMonths), mesi_coperti: E.months === null ? null : r2c(E.months), uscite_totali_medie: Math.round(E.real) },
     categorie_uscite: state.categoriesOut, categorie_entrate: state.categoriesIn,
     piano_di_questo_mese_registrato: planDone(state, monthOf(today)),
     impostazioni: settings,
@@ -70,10 +74,11 @@ OPERAZIONI per proponi_modifiche (campo "op")
 - saldo: nome, valore (conto, sottoconto, deposito o investimento, con il nome completo di "voci")
 - voce_rinomina: nome, nuovo. voce_obiettivo: nome, conta (true|false)
 - categoria_aggiungi: nome, tipo (uscita|entrata). regola_aggiungi: parola, categoria (per i prossimi import CSV)
-- impostazione: chiave, valore. Chiavi: goalName, goal, pacPct, extraPct, trading, buffer, saxoPct, eurDkk, mainAccount, investAccount, extraAccount, tradingAccount, coachNote, glide ("fasi" oppure "eta"), bondPct (obbligazioni oggi), bondFrom (AAAA-MM da cui vale bondPct; poi +1 punto ogni aprile)
+- impostazione: chiave, valore. Chiavi: goalName, goal, homeShare (tua quota % delle spese del conto di casa), efMonths (mesi del fondo d'emergenza), pacPct, extraPct, trading, buffer, saxoPct, eurDkk, mainAccount, investAccount, extraAccount, tradingAccount, coachNote, glide ("fasi" oppure "eta"), bondPct (obbligazioni oggi), bondFrom (AAAA-MM da cui vale bondPct; poi +1 punto ogni aprile)
 - home: sezioni[] in ordine, tra ${Object.keys(HOME_SECTIONS).join(", ")}
 - scheda_aggiungi: titolo, misura (${Object.keys(CARD_METRICS).join("|")}), periodo (${Object.keys(CARD_PERIODS).join("|")}), e facoltativi categoria, testo, conto, riferimento (importo di confronto). Crea un indicatore nuovo in Home.
-- scheda_elimina: titolo`;
+- scheda_elimina: titolo
+- fissa_aggiungi: nome, ogni (1|3|6|12 mesi), e parole[] cercate nelle note oppure categoria intera, importo solo se va fissato a mano. Con un nome già presente aggiorna la voce. fissa_elimina: nome`;
 
 function prompt(state) {
   const note = (state.settings.coachNote || "").trim();

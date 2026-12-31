@@ -1,4 +1,5 @@
 // Libretto: regole e calcoli, senza interfaccia. Funzioni pure: stesso ingresso, stesso risultato.
+import { seedFixed } from "./fisse.js";
 
 const DEFAULT_CATEGORIES_OUT = ["Casa", "Cibo", "Trasporti", "Viaggi", "Svago", "Salute", "Altro", "Utenze", "Spesa", "Shopping", "Abbonamento"];
 const DEFAULT_CATEGORIES_IN = ["Stipendio", "RSU/Bonus", "Rimborso", "Altro", "Interessi"];
@@ -59,6 +60,10 @@ const DEFAULT_SETTINGS = {
   bondFrom: "",
   // Home: sezioni mostrate, in ordine
   home: ["mese", "patrimonio", "dafare", "schede", "coach"],
+  // spese fisse: la tua parte delle spese del conto di casa; fondo d'emergenza: mesi da coprire e se conta la soglia del conto
+  homeShare: 50,
+  efMonths: 4,
+  efBuffer: true,
   coachNote: "",
   coachAuto: false,
 };
@@ -184,7 +189,8 @@ function migrate(parsed) {
     });
     parsed.historyCleaned = true;
   }
-  return parsed;
+  // senza movimenti non c'è niente da riconoscere: si riprova quando arrivano
+  return parsed.transactions.length ? seedFixed(parsed) : parsed;
 }
 
 const seedState = () => migrate({

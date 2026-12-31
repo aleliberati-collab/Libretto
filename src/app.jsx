@@ -8,6 +8,7 @@ import { Icon, CatIcon, Money, Sheet, Seg, Field, Switch, numText } from "./part
 import { WealthChart, PaceChart, Columns, Ring, RANGES, inRange, ticks, short } from "./charts.jsx";
 import { Movimenti, TxSheet, Categorie, CsvImport, catTotals } from "./movimenti.jsx";
 import { Coach, Tip, loadChat } from "./coach.jsx";
+import { FisseHome } from "./fisse.jsx";
 const { useState, useEffect, useRef } = React;
 const { fmt } = L;
 
@@ -97,7 +98,7 @@ function App() {
       <main>
         {(saveErr || problem) && <p className="err bar" role="alert">{saveErr || problem.msg}</p>}
         {tab === "oggi" && <Oggi {...page} ask={(q) => { setFirst(q); setTab("coach"); window.scrollTo(0, 0); }} />}
-        {tab === "movimenti" && <Movimenti state={state} focus={focus} clearFocus={() => setFocus(null)} openTx={(id) => openSheet("tx", id)} openSheet={openSheet} />}
+        {tab === "movimenti" && <Movimenti state={state} focus={focus} clearFocus={() => setFocus(null)} openTx={(id) => openSheet("tx", id)} openSheet={openSheet} commit={commit} />}
         {tab === "coach" && <Coach state={state} getState={() => ref.current} commit={commit} chat={chat} setChat={setChat} first={first} clearFirst={() => setFirst("")} onGo={go} onSettings={() => openSheet("settings")} />}
         {tab === "patrimonio" && <Patrimonio {...page} />}
         {tab === "piano" && <Piano {...page} />}
@@ -160,6 +161,7 @@ function Oggi({ state, go, ask }) {
       <PaceChart outs={flows.filter((f) => f.kind === "out")} mk={show} today={L.todayISO()} />
       <div className="duo"><div><i className="k in" /><span>Entrate</span><b>{fmt(inc)}</b></div><div><i className="k out" /><span>Uscite</span><b>{fmt(out)}</b></div><div><span>{inc >= out ? "Restano" : "In rosso di"}</span><b className={inc >= out ? "pos" : "neg"}>{fmt(Math.abs(inc - out))}</b></div></div>
       {show !== mk && <p className="note">{L.monthName(mk, false).replace(/^./, (c) => c.toUpperCase())} non ha ancora movimenti: questo è l'ultimo mese con dati.</p>}</section>,
+    fisse: <FisseHome key="fisse" state={state} go={go} />,
     schede: state.cards.length > 0 && <section key="schede" className="cards">{state.cards.map((c) => { const r = M.cardValue(state, c), over = c.riferimento && r.value > c.riferimento; return <button key={c.id} onClick={() => go({ tab: "movimenti", ids: r.ids, label: c.titolo })}><span>{c.titolo}</span><b>{c.misura === "conteggio" ? fmt(r.value) : <Money v={r.value} />}</b>{c.riferimento ? <div className={"track" + (over ? " over" : "")}><i style={{ width: `${Math.min(100, (r.value / c.riferimento) * 100)}%` }} /></div> : null}<small>{M.CARD_PERIODS[c.periodo]}{c.riferimento ? `, su ${fmt(c.riferimento)}` : ""}</small></button>; })}</section>,
     coach: <section key="coach" className="ask-home"><Head action="Apri" onAction={() => go({ tab: "coach" })}>Coach</Head>{tip && <Tip t={tip} onGo={go} />}<form onSubmit={(e) => { e.preventDefault(); const v = e.target.elements.q.value.trim(); v ? ask(v) : go({ tab: "coach" }); }}><input id="home-domanda" name="q" type="text" autoComplete="off" placeholder="Chiedi al coach" aria-label="Chiedi al coach" /><button className="ico fill" aria-label="Invia"><Icon name="send" size={20} /></button></form></section>,
     patrimonio: <Goal key="patrimonio" state={state} />,
@@ -185,7 +187,7 @@ function Patrimonio({ state, openSheet }) {
   const parts = [...PARTS.map(([k, n]) => ({ k, label: L.INVEST_BUCKETS.find((b) => b.key === k).label.replace(/ \(.*\)$/, ""), v: sum(inv.filter((x) => x.bucket === k)), c: `var(--b${n})` })), { k: "dep", label: "Depositi", v: sum(dep), c: "var(--b6)" }, { k: "cash", label: "Conti", v: sum(acc), c: "var(--b7)" }].filter((p) => p.v > 0), whole = parts.reduce((a, p) => a + p.v, 0);
   const Row = ({ x }) => (
     <button className={"item" + (x.ref.kind === "sub" ? " sub" : "")} onClick={() => openSheet("item", { ref: x.ref })}>
-      <span><b>{x.name}</b>{(x.goal || x.shared || x.end || x.rate > 0) && <small>{[x.goal && "conta per l'obiettivo", x.shared && "conto di casa", x.rate > 0 && `${numText(x.rate)}%`, x.end && `fino al ${L.dateLabel(x.end)}`].filter(Boolean).join(" · ")}</small>}</span><b className={x.value < 0 ? "neg" : ""}>{x.value < 0 ? "−" : ""}{fmt(Math.abs(x.value))}</b>
+      <span><b>{x.name}</b>{(x.goal || x.ef || x.shared || x.end || x.rate > 0) && <small>{[x.goal && "conta per l'obiettivo", x.ef && "fondo d'emergenza", x.shared && "conto di casa", x.rate > 0 && `${numText(x.rate)}%`, x.end && `fino al ${L.dateLabel(x.end)}`].filter(Boolean).join(" · ")}</small>}</span><b className={x.value < 0 ? "neg" : ""}>{x.value < 0 ? "−" : ""}{fmt(Math.abs(x.value))}</b>
     </button>
   );
   const Group = ({ title, list, kind }) => <section><div className="head"><h2>{title}</h2><b>{fmt(sum(list))}</b></div>{list.map((x) => <Row key={x.ref.id} x={x} />)}<button className="link" onClick={() => openSheet("item", { add: kind })}>{{ account: "Aggiungi conto", deposit: "Aggiungi deposito", invest: "Aggiungi posizione" }[kind]}</button></section>;
@@ -204,7 +206,7 @@ function Patrimonio({ state, openSheet }) {
 
 function ItemSheet({ state, arg, commit, onClose }) {
   const cur = arg.ref && M.findItem(state, arg.ref), kind = cur ? cur.ref.kind : arg.add, adding = !cur;
-  const [v, setV] = useState(cur ? { name: cur.name, goal: cur.goal, shared: cur.shared, bucket: cur.bucket, end: cur.end || "" } : { name: "", goal: false, shared: false, bucket: "saxo", end: "", parent: "" });
+  const [v, setV] = useState(cur ? { name: cur.name, goal: cur.goal, ef: cur.ef, shared: cur.shared, bucket: cur.bucket, end: cur.end || "" } : { name: "", goal: false, shared: false, bucket: "saxo", end: "", parent: "" });
   const [val, setVal] = useState(cur ? numText(cur.value) : ""), [rate, setRate] = useState(cur ? numText(cur.rate) : ""), [err, setErr] = useState("");
   const up = (p) => { setV({ ...v, ...p }); setErr(""); }, isAcc = kind === "account" || kind === "sub";
   const save = (e) => {
@@ -215,7 +217,7 @@ function ItemSheet({ state, arg, commit, onClose }) {
     if (isNaN(value)) return setErr("Il valore non è un numero.");
     const full = v.parent ? `${(state.accounts.find((a) => a.id === v.parent) || {}).name} · ${name}` : cur && kind === "sub" ? cur.full.slice(0, cur.full.length - cur.name.length) + name : name;
     if (isAcc && (!cur || cur.name !== name) && L.accountExists(state, full)) return setErr("Esiste già un conto con questo nome.");
-    const p = { name, value, goal: v.goal, ...(isAcc ? { shared: v.shared } : {}), ...(kind === "deposit" ? { rate: parseFloat(rate.replace(",", ".")) || 0, end: v.end } : {}), ...(kind === "invest" ? { bucket: v.bucket } : {}) };
+    const p = { name, value, goal: v.goal, ...(kind !== "invest" ? { ef: !!v.ef } : {}), ...(isAcc ? { shared: v.shared } : {}), ...(kind === "deposit" ? { rate: parseFloat(rate.replace(",", ".")) || 0, end: v.end } : {}), ...(kind === "invest" ? { bucket: v.bucket } : {}) };
     commit(adding ? `${name} aggiunto` : `${name} aggiornato`, (s) => (adding ? M.addItem(s, v.parent ? "sub" : kind, { ...p, parent: v.parent }) : M.updateItem(s, cur.ref, p)));
     onClose();
   };
@@ -229,6 +231,7 @@ function ItemSheet({ state, arg, commit, onClose }) {
         {kind === "invest" && <Field label="Gruppo"><select id="voce-gruppo" value={v.bucket} onChange={(e) => up({ bucket: e.target.value })}>{L.INVEST_BUCKETS.map((b) => <option key={b.key} value={b.key}>{b.label}</option>)}</select></Field>}
         {kind === "deposit" && <><Field label="Tasso annuo, %"><input id="voce-tasso" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} /></Field><Field label="Scadenza" note="Un mese prima te lo ricordo nella Home."><input id="voce-fine" type="date" value={v.end} onChange={(e) => up({ end: e.target.value })} /></Field></>}
         <Switch label="Conta per l'obiettivo" on={v.goal} onChange={(goal) => up({ goal })} />
+        {kind !== "invest" && <Switch label="Fondo d'emergenza" note={cur && cur.full === state.settings.mainAccount && state.settings.efBuffer ? `Spento conta solo la soglia di ${fmt(state.settings.buffer)} DKK.` : null} on={v.ef} onChange={(ef) => up({ ef })} />}
         {isAcc && <Switch label="Conto di casa condiviso" note="Le sue spese non entrano nelle tue statistiche: conta la quota che versi." on={v.shared} onChange={(shared) => up({ shared })} />}
         {err && <p className="err" role="alert">{err}</p>}
         <button className="btn wide">{adding ? "Aggiungi" : "Salva"}</button>
@@ -333,6 +336,7 @@ function Impostazioni({ state, commit, backup, restore, onCats, onClose }) {
       <fieldset><legend>Home</legend>{s.home.map((k, i) => <div className="line-row" key={k}><b>{M.HOME_SECTIONS[k]}</b><button type="button" className="ico up" disabled={!i} onClick={() => move(i, -1)} aria-label={`Sposta su ${M.HOME_SECTIONS[k]}`}><Icon name="next" size={18} /></button><button type="button" className="ico" disabled={s.home.length < 2} onClick={() => set({ home: s.home.filter((x) => x !== k) }, "")} aria-label={`Nascondi ${M.HOME_SECTIONS[k]}`}><Icon name="x" size={18} /></button></div>)}{hidden.length > 0 && <div className="chips wrap">{hidden.map((k) => <button type="button" className="chip" key={k} onClick={() => set({ home: [...s.home, k] }, "")}><Icon name="plus" size={15} /> {M.HOME_SECTIONS[k]}</button>)}</div>}
         {state.cards.map((c) => <div className="line-row" key={c.id}><b>Scheda: {c.titolo}</b><button type="button" className="ico" onClick={() => commit("Scheda eliminata", (x) => ({ ...x, cards: x.cards.filter((y) => y.id !== c.id) }))} aria-label={`Elimina la scheda ${c.titolo}`}><Icon name="trash" size={18} /></button></div>)}</fieldset>
       <fieldset><legend>Obiettivo</legend><Txt s={s} k="goalName" commit={commit} label="Nome" /><Num s={s} k="goal" commit={commit} label="Traguardo, DKK" note="Quali conti e investimenti contano lo scegli in Patrimonio, voce per voce." /></fieldset>
+      <fieldset><legend>Spese fisse e fondo d'emergenza</legend><div className="two"><Num s={s} k="efMonths" commit={commit} label="Mesi da coprire" /><Num s={s} k="homeShare" commit={commit} label="Quota di casa, %" /></div><Switch label="Conta anche la soglia del conto" note={`I ${fmt(s.buffer)} DKK che restano sempre sul conto stipendio.`} on={s.efBuffer} onChange={(v) => set({ efBuffer: v })} /></fieldset>
       <fieldset><legend>Azioni e obbligazioni</legend><Seg label="Regola" value={s.glide} onChange={(g) => set({ glide: g, ...(g === "eta" && !s.bondFrom ? { bondFrom: L.monthOf(L.todayISO()) } : {}) })} options={[["fasi", "Fasi di capitale"], ["eta", "Regola età"]]} />{s.glide === "eta" ? <><Num key="b" s={s} k="bondPct" commit={(m, f) => commit(m, (x) => M.setSettings(f(x), { bondFrom: L.monthOf(L.todayISO()) }))} label="Obbligazioni oggi, %" note={`Vale da ${s.bondFrom ? L.monthName(s.bondFrom) : "adesso"}, poi sale di un punto ogni aprile.`} /></> : <Fasi s={s} commit={commit} />}</fieldset>
       <fieldset><legend>Piano mensile</legend><div className="two"><Num s={s} k="pacPct" commit={commit} label="PAC, % del netto" /><Num s={s} k="extraPct" commit={commit} label="Extra, % del netto" /><Num s={s} k="trading" commit={commit} label="Trading, DKK" /><Num s={s} k="buffer" commit={commit} label="Soglia conto, DKK" /><Num s={s} k="saxoPct" commit={commit} label="Quota Saxo, %" /><Num s={s} k="eurDkk" commit={commit} label="Cambio EUR/DKK" /></div>{PLAN_ACC.map(([k, l]) => <AccPick key={k} state={state} commit={commit} k={k} label={l} />)}<Txt s={s} k="salaryKeyword" commit={commit} label="Stipendio nel CSV" note="Parola che identifica l'accredito." /></fieldset>
     </Sheet>

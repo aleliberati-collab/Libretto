@@ -13,6 +13,7 @@ Registro finanziario personale come web app installabile (PWA): conti, sottocont
 |---|---|
 | `src/logic.js` | regole e calcoli, funzioni pure |
 | `src/mutate.js` | tutte le modifiche ai dati, comprese quelle proposte dal coach (con controllo e anteprima) |
+| `src/fisse.js`, `src/fisse.jsx` | spese fisse, media mensile e fondo d'emergenza |
 | `src/tips.js` | consigli automatici e cose da fare |
 | `src/coach.js`, `src/coach.jsx` | collegamento a Claude e conversazione |
 | `src/store.js` | salvataggio: localStorage nella PWA, archivio della pagina su claude.ai |

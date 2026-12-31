@@ -4,6 +4,7 @@ import {
   uid, r2c, todayISO, applyTx, accountNames, accountExists, fmt, monthOf, shiftMonth, monthName, dateLabel,
   sharedAccountNames, personalFlows, EXTERNAL_TARGETS, INVEST_BUCKETS, shortAcc,
 } from "./logic.js";
+import { toItem, EVERY, everyText, fixedStats } from "./fisse.js";
 
 const byDate = (a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
 
@@ -46,15 +47,21 @@ export const addTransferRules = (s, rules) => {
 };
 export const setSettings = (s, patch) => ({ ...s, settings: { ...s.settings, ...patch } });
 
+// ---------- spese fisse ----------
+export const addFixed = (s, p) => ({ ...s, fixed: [...(s.fixed || []), toItem(p)] });
+export const updateFixed = (s, id, p) => ({ ...s, fixed: s.fixed.map((x) => (x.id === id ? { ...toItem(p), id } : x)) });
+export const deleteFixed = (s, id) => { const x = s.fixed.find((i) => i.id === id); return { ...s, fixed: s.fixed.filter((i) => i.id !== id), fixedHidden: [...(s.fixedHidden || []), ...((x && x.words) || [])] }; };
+export const hideFixed = (s, key) => ({ ...s, fixedHidden: [...(s.fixedHidden || []), key] });
+
 // ---------- voci del patrimonio: conti, sottoconti, depositi, investimenti ----------
 // ref = { kind: "account" | "sub" | "deposit" | "invest", id, parent }
 export function listItems(s) {
   const out = [];
   s.accounts.forEach((a) => {
-    out.push({ ref: { kind: "account", id: a.id }, name: a.name, full: a.name, value: a.balance || 0, goal: !!a.goal, shared: !!a.shared });
-    (a.subaccounts || []).forEach((x) => out.push({ ref: { kind: "sub", id: x.id, parent: a.id }, name: x.name, full: `${a.name} · ${x.name}`, value: x.balance || 0, goal: !!x.goal, shared: !!x.shared }));
+    out.push({ ref: { kind: "account", id: a.id }, name: a.name, full: a.name, value: a.balance || 0, goal: !!a.goal, shared: !!a.shared, ef: !!a.ef });
+    (a.subaccounts || []).forEach((x) => out.push({ ref: { kind: "sub", id: x.id, parent: a.id }, name: x.name, full: `${a.name} · ${x.name}`, value: x.balance || 0, goal: !!x.goal, shared: !!x.shared, ef: !!x.ef }));
   });
-  s.deposits.forEach((d) => out.push({ ref: { kind: "deposit", id: d.id }, name: d.name, full: d.name, value: d.balance || 0, goal: !!d.goal, rate: d.rate, end: d.end || "" }));
+  s.deposits.forEach((d) => out.push({ ref: { kind: "deposit", id: d.id }, name: d.name, full: d.name, value: d.balance || 0, goal: !!d.goal, ef: !!d.ef, rate: d.rate, end: d.end || "" }));
   s.investments.forEach((i) => out.push({ ref: { kind: "invest", id: i.id }, name: i.label, full: i.label, value: i.value || 0, goal: !!i.goal, bucket: i.bucket, date: i.date }));
   return out;
 }
@@ -83,7 +90,7 @@ export function updateItem(s, ref, patch) {
     const x = { ...o };
     if (patch.value !== undefined) x[val] = r2c(patch.value);
     if (patch.name) x[nam] = patch.name;
-    ["goal", "shared", "rate", "end", "bucket"].forEach((k) => { if (patch[k] !== undefined) x[k] = patch[k]; });
+    ["goal", "ef", "shared", "rate", "end", "bucket"].forEach((k) => { if (patch[k] !== undefined) x[k] = patch[k]; });
     return x;
   };
   if (ref.kind === "account") return { ...st, accounts: st.accounts.map((a) => (a.id === ref.id ? map(a, "balance", "name") : a)) };
@@ -99,9 +106,9 @@ export function deleteItem(s, ref) {
 }
 export function addItem(s, kind, v) {
   const id = uid();
-  if (kind === "account") return { ...s, accounts: [...s.accounts, { id, name: v.name, balance: v.value || 0, goal: !!v.goal, shared: !!v.shared, subaccounts: [] }] };
-  if (kind === "sub") return { ...s, accounts: s.accounts.map((a) => (a.id === v.parent ? { ...a, subaccounts: [...(a.subaccounts || []), { id, name: v.name, balance: v.value || 0, goal: !!v.goal, shared: !!v.shared }] } : a)) };
-  if (kind === "deposit") return { ...s, deposits: [...s.deposits, { id, name: v.name, balance: v.value || 0, rate: v.rate || 0, end: v.end || "", note: "", goal: !!v.goal }] };
+  if (kind === "account") return { ...s, accounts: [...s.accounts, { id, name: v.name, balance: v.value || 0, goal: !!v.goal, ef: !!v.ef, shared: !!v.shared, subaccounts: [] }] };
+  if (kind === "sub") return { ...s, accounts: s.accounts.map((a) => (a.id === v.parent ? { ...a, subaccounts: [...(a.subaccounts || []), { id, name: v.name, balance: v.value || 0, goal: !!v.goal, ef: !!v.ef, shared: !!v.shared }] } : a)) };
+  if (kind === "deposit") return { ...s, deposits: [...s.deposits, { id, name: v.name, balance: v.value || 0, rate: v.rate || 0, end: v.end || "", note: "", goal: !!v.goal, ef: !!v.ef }] };
   return { ...s, investments: [...s.investments, { id, bucket: v.bucket || INVEST_BUCKETS[0].key, label: v.name, value: v.value || 0, goal: !!v.goal, date: todayISO() }] };
 }
 
@@ -123,13 +130,14 @@ export function cardValue(s, card, today = todayISO()) {
 }
 
 // ---------- operazioni proposte dal coach ----------
-export const HOME_SECTIONS = { dafare: "Da fare", mese: "Questo mese", schede: "Le tue schede", coach: "Coach", patrimonio: "Obiettivo", spese: "Spese per categoria", casa: "Conto di casa" };
+export const HOME_SECTIONS = { dafare: "Da fare", mese: "Questo mese", fisse: "Spese fisse", schede: "Le tue schede", coach: "Coach", patrimonio: "Obiettivo", spese: "Spese per categoria", casa: "Conto di casa" };
 const SETTING_LABELS = {
   goalName: "Nome dell'obiettivo", goal: "Obiettivo", pacPct: "PAC, % del netto", extraPct: "Extra, % del netto", trading: "Trading al mese", buffer: "Soglia sul conto principale",
   saxoPct: "Quota Saxo, %", eurDkk: "Cambio EUR/DKK", mainAccount: "Conto stipendio", investAccount: "Conto investimenti", extraAccount: "Conto Extra", tradingAccount: "Conto trading",
   glide: "Regola azioni/obbligazioni", bondPct: "Obbligazioni oggi, %", bondFrom: "Regola età, dal mese", coachNote: "Note per il coach",
+  homeShare: "La tua quota delle spese di casa, %", efMonths: "Fondo d'emergenza, mesi",
 };
-const NUM = { goal: [1, 1e9], pacPct: [0, 100], extraPct: [0, 100], trading: [0, 1e6], buffer: [0, 1e7], saxoPct: [0, 100], eurDkk: [1, 20], bondPct: [0, 100] };
+const NUM = { goal: [1, 1e9], pacPct: [0, 100], extraPct: [0, 100], trading: [0, 1e6], buffer: [0, 1e7], saxoPct: [0, 100], eurDkk: [1, 20], bondPct: [0, 100], homeShare: [0, 100], efMonths: [1, 24] };
 const isDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d || "") && !isNaN(new Date(d + "T12:00:00"));
 const clip = (t, n) => String(t == null ? "" : t).slice(0, n);
 
@@ -247,6 +255,22 @@ export function planOps(state, ops) {
         if (!s.settings.home.includes("schede")) s = setSettings(s, { home: [...s.settings.home, "schede"] });
         const v = cardValue(s, c).value;
         lines.push({ what: `Nuova scheda in Home: ${c.titolo}`, to: `${fmt(v)}${c.misura === "conteggio" ? "" : " DKK"} · ${CARD_PERIODS[c.periodo]}` });
+      } else if (op === "fissa_aggiungi") {
+        const p = { name: clip(o.nome, 40).trim(), every: Number(o.ogni) || 1 };
+        if (!p.name) throw "nome della spesa fissa mancante";
+        if (!EVERY.some((e) => e[0] === p.every)) throw "ogni accetta 1, 3, 6 o 12 mesi";
+        if (o.categoria) p.category = cat(o.categoria, "out"); else p.words = (Array.isArray(o.parole) ? o.parole : [o.parole]).map((w) => clip(w, 40).trim().toLowerCase()).filter((w) => w.length > 1);
+        if (o.importo !== undefined) p.amount = amount(o.importo);
+        if (!p.category && !p.words.length && !p.amount) throw "servono parole, categoria o importo";
+        const old = (s.fixed || []).find((x) => x.name.toLowerCase() === p.name.toLowerCase());
+        s = old ? updateFixed(s, old.id, p) : addFixed(s, p);
+        const S = fixedStats(s), r = [...S.rows, ...S.stopped].find((x) => x.item.name === p.name);
+        lines.push({ what: `Spesa fissa: ${p.name}`, to: r.stopped ? "nessun movimento recente" : `${fmt(r.monthly)} DKK al mese · ${everyText(p.every)}` });
+      } else if (op === "fissa_elimina") {
+        const x = (s.fixed || []).find((i) => i.name.toLowerCase() === clip(o.nome, 40).trim().toLowerCase());
+        if (!x) throw `spesa fissa "${o.nome}" inesistente`;
+        s = deleteFixed(s, x.id);
+        lines.push({ what: x.name, to: "tolta dalle spese fisse", danger: true });
       } else if (op === "scheda_elimina") {
         const c = s.cards.find((x) => x.titolo.toLowerCase() === clip(o.titolo, 40).trim().toLowerCase());
         if (!c) throw `scheda "${o.titolo}" inesistente`;

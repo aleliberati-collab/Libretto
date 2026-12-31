@@ -1,6 +1,6 @@
 // Service worker di Libretto: tiene l'app disponibile offline.
 // VERSION viene sostituita da build.mjs a ogni build: cambia la cache e fa partire l'aggiornamento.
-const VERSION = "fcb6b636927d";
+const VERSION = "4ad89a4c8c79";
 const CACHE = "libretto-" + VERSION;
 const SHELL = [
   "./",

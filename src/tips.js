@@ -1,6 +1,7 @@
 // Consigli automatici: calcolati sul dispositivo, senza Claude e senza rete.
 // Regola base: mai rassicurare su dati incompleti. Se i movimenti sono fermi, i confronti del mese non si fanno.
 import { sharedAccountNames, personalFlows, totalAccountBalance, totalDeposits, fmt, todayISO, monthOf, monthName, shiftMonth, daysBetween, dateLabel, accountExists, planDone, localISO } from "./logic.js";
+import { proposals, emergency } from "./fisse.js";
 
 const sum = (l) => l.reduce((a, f) => a + f.amount, 0);
 const STALE_DAYS = 7;
@@ -52,11 +53,11 @@ export function tips(state, now = new Date()) {
   if (r !== null && a !== null && Math.abs(r - a) >= 3) T.push({ id: "rate", tone: r > a ? "good" : "warn", score: r > a ? 55 : 70, head: `Risparmio di ${monthName(lk, false)}: ${Math.round(r)}%`, sub: `La media dei mesi prima è ${Math.round(a)}%.`, go: { tab: "movimenti", view: "analisi", month: lk } });
   const months = avgOut > 0 ? (totalAccountBalance(state.accounts) + totalDeposits(state.deposits)) / avgOut : null;
   if (months !== null && months < 3) T.push({ id: "runway", tone: "warn", score: 75, head: `Liquidità per ${months.toFixed(1).replace(".", ",")} mesi`, sub: "Una riserva di almeno 3 mesi di spese copre gli imprevisti.", go: { tab: "patrimonio" } });
-  // spese ricorrenti: stessa descrizione in almeno 2 degli ultimi 3 mesi, importo entro il 5%
-  const rec = {}, k3 = past.slice(-3);
-  outs.filter((f) => k3.includes(monthOf(f.date)) && f.note && !/^(casa|spesa|quota casa)$/i.test(f.category)).forEach((f) => { const k = f.note.toLowerCase().replace(/[^a-zà-ù]+/g, " ").trim().slice(0, 22); if (k.length > 2) (rec[k] = rec[k] || []).push(f); });
-  const R = Object.values(rec).filter((g) => new Set(g.map((f) => monthOf(f.date))).size > 1 && Math.max(...g.map((f) => f.amount)) <= Math.min(...g.map((f) => f.amount)) * 1.05);
-  if (R.length > 2) T.push({ id: "recurring", tone: "info", score: 45, head: `${R.length} spese fisse, ${fmt(R.reduce((x, g) => x + sum(g) / new Set(g.map((f) => monthOf(f.date))).size, 0))} DKK al mese`, sub: "Tornano ogni mese con lo stesso importo.", go: { tab: "movimenti", ids: R.flat().map((f) => f.id), label: "Spese fisse" } });
+  // spese che sembrano fisse e non sono ancora nell'elenco
+  const P = proposals(state, today);
+  if (P.length) T.push({ id: "recurring", tone: "info", score: 45, head: P.length === 1 ? `${P[0].name} sembra una spesa fissa` : `${P.length} spese sembrano fisse`, sub: "Decidi se contarle nella media e nel fondo d'emergenza.", go: { tab: "movimenti", view: "fisse" } });
+  const E = emergency(state, today);
+  if (E.months !== null && E.have < E.need) T.push({ id: "fund", tone: "warn", score: 78, head: `Fondo d'emergenza: ${E.months.toFixed(1).replace(".", ",")} mesi su ${state.settings.efMonths}`, sub: `Mancano ${fmt(E.need - E.have)} DKK per coprire le spese fisse.`, go: { tab: "movimenti", view: "fisse" } });
   const from = shiftMonth(cur, -11), trips = outs.filter((f) => /viagg|vol[io]/i.test(f.category) && monthOf(f.date) >= from);
   if (trips.length > 1) T.push({ id: "trips", tone: "info", score: 30, head: `Viaggi: ${fmt(sum(trips))} DKK in un anno`, sub: `Circa ${fmt(sum(trips) / 12)} DKK al mese da tenere sul conto Extra.`, go: { tab: "movimenti", ids: trips.map((f) => f.id), label: "Viaggi, ultimi 12 mesi" } });
   return T.sort((x, y) => y.score - x.score);

@@ -2,6 +2,7 @@
 import * as L from "./logic.js";
 import * as M from "./mutate.js";
 import { Columns } from "./charts.jsx";
+import { Fisse } from "./fisse.jsx";
 import { Icon, CatIcon, Money, Sheet, Seg, Field, Switch, numText } from "./parts.jsx";
 const { useState, useEffect, useMemo } = React;
 const { fmt } = L;
@@ -18,7 +19,7 @@ export function TxRow({ t, onOpen }) {
 }
 
 const NONE = { conto: "", categoria: "", tipo: "" };
-export function Movimenti({ state, focus, openTx, openSheet, clearFocus }) {
+export function Movimenti({ state, focus, openTx, openSheet, clearFocus, commit }) {
   const [view, setView] = useState((focus && focus.view) || "elenco");
   const last = state.transactions.reduce((m, t) => (t.date > m ? t.date : m), "");
   const now = L.monthOf(L.todayISO());
@@ -38,10 +39,10 @@ export function Movimenti({ state, focus, openTx, openSheet, clearFocus }) {
   return (
     <div className="page">
       <div className="row tools">
-        <Seg label="Vista" value={view} onChange={setView} options={[["elenco", "Elenco"], ["analisi", "Analisi"]]} />
-        <button className="btn line" onClick={() => openSheet("import")}><Icon name="upload" size={18} /> Importa CSV</button>
+        <Seg label="Vista" value={view} onChange={setView} options={[["elenco", "Elenco"], ["analisi", "Analisi"], ["fisse", "Fisse"]]} />
+        <button className="btn line" onClick={() => openSheet("import")} aria-label="Importa CSV"><Icon name="upload" size={18} /> CSV</button>
       </div>
-      {view === "analisi" ? <Analisi state={state} mk={mk} setMk={setMk} onOpen={(ids, label) => openSheet("focus", { tab: "movimenti", ids, label })} /> : (
+      {view === "fisse" ? <Fisse state={state} commit={commit} onOpen={(ids, label) => openSheet("focus", { tab: "movimenti", ids, label })} /> : view === "analisi" ? <Analisi state={state} mk={mk} setMk={setMk} onOpen={(ids, label) => openSheet("focus", { tab: "movimenti", ids, label })} /> : (
         <>
           <div className="row search">
             <label className="searchbox"><Icon name="search" size={19} /><input id="cerca" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cerca in tutti i mesi" aria-label="Cerca nei movimenti" /></label>
