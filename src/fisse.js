@@ -48,7 +48,11 @@ export function fixedStats(state, today = todayISO()) {
     const keys = Object.keys(by).filter((k) => k <= cur).sort(), last = keys[keys.length - 1] || null;
     // mesi interi; se la voce è nuova e c'è solo il mese in corso, vale quello
     const from = every === 1 ? months[0] || cur : shiftMonth(cur, -Math.max(12, every)), closed = keys.filter((k) => k >= from && k < cur), use = closed.length ? closed : keys.filter((k) => k === cur);
-    const once = use.length ? use.reduce((a, k) => a + by[k], 0) / use.length : 0, manual = Number(item.amount) > 0;
+    // "ultimo importo": per chi ha cambiato prezzo (un affitto salito) la media dei mesi vecchi sarebbe sbagliata.
+    // Vale il pagamento più grande dell'ultimo mese; se il mese in corso è appena iniziato e parziale, quello prima
+    const big = (k) => Math.max(...txs.filter((t) => monthOf(t.date) === k).map(mine)), prev = keys[keys.length - 2];
+    const latest = !last ? 0 : prev && last === cur && big(last) < big(prev) * 0.5 ? big(prev) : big(last);
+    const once = item.latest ? latest : use.length ? use.reduce((a, k) => a + by[k], 0) / use.length : 0, manual = Number(item.amount) > 0;
     const stopped = !manual && (!last || last < shiftMonth(cur, -(every + 1)));
     months.forEach((k) => { perMonth[k] += by[k] || 0; });
     const cat = item.category || (txs[0] && txs[0].category) || "";
@@ -94,7 +98,7 @@ export function proposals(state, today = todayISO()) {
   const cur = monthOf(today), from = shiftMonth(cur, -WINDOW), taken = new Set([...assign(state).values()].flat().map((t) => t.id)), hidden = new Set(state.fixedHidden || []);
   const outs = state.transactions.filter((t) => t.type === "out" && monthOf(t.date) >= from && monthOf(t.date) <= cur), out = [];
   const has = (c) => (state.fixed || []).some((i) => i.category === c);
-  WHOLE.forEach(([category, name, group]) => { if (!has(category) && new Set(outs.filter((t) => t.category === category).map((t) => monthOf(t.date))).size > 1) out.push({ name, category, group, every: 1 }); });
+  WHOLE.forEach(([category, name, group]) => { if (!has(category) && new Set(outs.filter((t) => t.category === category).map((t) => monthOf(t.date))).size > 1) out.push({ name, category, group, every: 1, latest: group === "affitto" }); });
   if ((has("Casa") || out.some((p) => p.category === "Casa"))) [["luce", "Elettricità"], ["wifi", "Wifi"]].forEach(([group, name]) => { if (!(state.fixed || []).some((i) => i.group === group) && !hidden.has(group)) out.push({ name, group, words: [], every: 1, inside: true }); });
   const groups = [];
   [...outs].filter((t) => !taken.has(t.id) && SURE.includes(t.category)).sort((a, b) => (a.date < b.date ? 1 : -1)).forEach((t) => {
@@ -116,7 +120,7 @@ export function proposals(state, today = todayISO()) {
   });
   return out;
 }
-export const toItem = ({ name, words, category, every, amount, group, inside }) => ({ id: uid(), name, group: group || guess(`${name} ${(words || []).join(" ")}`), ...(inside ? { inside: true } : {}), ...(category ? { category } : { words: words || [] }), every: every || 1, ...(Number(amount) > 0 ? { amount: Number(amount) } : {}) });
+export const toItem = ({ name, words, category, every, amount, group, inside, latest }) => ({ id: uid(), name, group: group || guess(`${name} ${(words || []).join(" ")}`), ...(inside ? { inside: true } : {}), ...(latest ? { latest: true } : {}), ...(category ? { category } : { words: words || [] }), every: every || 1, ...(Number(amount) > 0 ? { amount: Number(amount) } : {}) });
 
 // primo avvio della funzione: l'elenco parte già compilato con le spese riconosciute nei movimenti
 export function seedFixed(state) {
@@ -128,4 +132,12 @@ export function seedFixed(state) {
     deposits: state.deposits.map((d) => (d.ef === undefined ? { ...d, ef: /emergenza/i.test(d.name) } : d)),
     accounts: state.accounts.map((a) => ({ ...a, subaccounts: (a.subaccounts || []).map((x) => (x.ef === undefined ? { ...x, ef: /emergenza/i.test(x.name) } : x)) })),
   };
+}
+
+// file di sole spese fisse: cambia elenco, quota e mesi del fondo, mai movimenti e saldi
+export const isFixedFile = (raw) => !!raw && raw.tipo === "libretto-spese-fisse" && Array.isArray(raw.voci);
+export function applyFixedFile(state, raw) {
+  const n = (v, lo, hi, old) => (Number(v) >= lo && Number(v) <= hi ? Number(v) : old), s = state.settings;
+  const fixed = raw.voci.slice(0, 60).filter((v) => v && v.name).map((v) => toItem({ ...v, name: String(v.name).slice(0, 40), words: (v.words || []).map((w) => String(w).toLowerCase()), group: GROUPS.some((g) => g[0] === v.group) ? v.group : undefined, every: EVERY.some((e) => e[0] === v.every) ? v.every : 1 }));
+  return { ...state, fixed, settings: { ...s, homeShare: n(raw.quota, 0, 100, s.homeShare), efMonths: n(raw.mesi, 1, 24, s.efMonths) } };
 }

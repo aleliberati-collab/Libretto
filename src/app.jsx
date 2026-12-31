@@ -9,6 +9,7 @@ import { WealthChart, PaceChart, Columns, Ring, RANGES, inRange, ticks, short } 
 import { Movimenti, TxSheet, Categorie, CsvImport, catTotals } from "./movimenti.jsx";
 import { Coach, Tip, loadChat } from "./coach.jsx";
 import { FisseHome } from "./fisse.jsx";
+import { isFixedFile, applyFixedFile } from "./fisse.js";
 const { useState, useEffect, useRef } = React;
 const { fmt } = L;
 
@@ -76,7 +77,7 @@ function App() {
     const f = e.target.files[0]; if (!f) return;
     const r = new FileReader();
     r.onload = () => {
-      let s; try { const raw = JSON.parse(r.result); if (!Array.isArray(raw.transactions) || !Array.isArray(raw.accounts)) throw 0; s = L.migrate(raw); } catch (x) { return say("Questo file non è un backup di Libretto"); }
+      let s; try { const raw = JSON.parse(r.result); if (isFixedFile(raw) && ref.current) { setSheet(null); setTab("movimenti"); setFocus({ view: "fisse" }); return commit("Spese fisse impostate", (x) => applyFixedFile(x, raw)); } if (!Array.isArray(raw.transactions) || !Array.isArray(raw.accounts)) throw 0; s = L.migrate(raw); } catch (x) { return say("Questo file non è un backup di Libretto"); }
       setSheet(null); if (ref.current) commit("Backup ripristinato", () => s); else { setState(s); say("Backup ripristinato"); }
     };
     r.readAsText(f); e.target.value = "";
